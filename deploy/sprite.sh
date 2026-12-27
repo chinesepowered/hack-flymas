@@ -45,6 +45,7 @@ url=${url%/}
 say "Copying Capy over"
 pack=$(mktemp -d)
 trap 'rm -rf "$pack"' EXIT
+export COPYFILE_DISABLE=1 # stops tar on a Mac from adding ._ files
 { git ls-files -z agent; find web/dist -type f -print0; } | tar --null -czf "$pack/capy.tgz" -T -
 {
   [[ $mode == mine ]] && cat "$settings"
