@@ -65,11 +65,13 @@ def locate(quote: str, utterances: list[Utterance]) -> Span | None:
         window = heard[i : i + len(wanted)]
         if [token for token, _, _ in window] == wanted and len({speaker for _, speaker, _ in window}) == 1:
             words = list(dict.fromkeys(word for _, _, word in window))
-            return Span(words[0].start, words[-1].end, window[0][1], " ".join(word.text for word in words))
+            return Span(words[0].start, words[-1].end, window[0][1], " ".join(word.text for word in words).rstrip(",;"))
     return None
 
 
 def unsaid_numbers(claim: str, quote: str) -> list[str]:
     """Numbers in a note that aren't in the words it quotes. A wrong dose is the worst mistake to make."""
     said = {NUMBER_WORDS.get(token, token) for token in tokens(quote)}
-    return [token for token in tokens(claim) if token[0].isdigit() and token not in said]
+    # "One" is left alone, because people say "one thing to watch" as often as "one pill".
+    claimed = [NUMBER_WORDS.get(token, token) if token != "one" else token for token in tokens(claim)]
+    return [token for token in claimed if token[0].isdigit() and token not in said]

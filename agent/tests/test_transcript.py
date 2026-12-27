@@ -46,6 +46,8 @@ def test_spacing_and_punctuation_do_not_matter():
         ("Blood test in 2 weeks", "a blood test in two weeks", []),
         ("Take 2.5 mg", "two point five, so 2.5 milligrams", []),
         ("Take 1 pill", "take the pill", ["1"]),
+        ("Take twenty mg", "lisinopril, 10 milligrams", ["20"]),
+        ("One thing to watch", "if you feel dizzy", []),
     ],
 )
 def test_every_number_has_to_be_in_the_quote(claim, quote, unsaid):

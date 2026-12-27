@@ -153,6 +153,15 @@ def test_an_invented_quote_never_reaches_an_answer(household):
     assert reply["quotes"] == [] and reply["heard"] is False
 
 
+def test_a_number_nobody_said_is_dropped_from_an_answer(household):
+    draft_with(household)
+    real = Quote(visit="pressure", words="start lisinopril, 10 milligrams")
+    for claim, shown in (("Take 20 mg.", "Here's what was said."), ("Take 10 mg.", "Take 10 mg.")):
+        household.helpers.scribe.ask = lambda *_, claim=claim: Answer(answer=claim, quotes=[real], heard=True)
+        reply = household.ask("How much?", [], "Rosa")
+        assert (reply["answer"], reply["quotes"][0]["quote"]) == (shown, "start lisinopril, 10 milligrams")
+
+
 def test_forgetting_a_visit_leaves_nothing_behind(household):
     draft_with(household)
     audio = household.audio("pressure")

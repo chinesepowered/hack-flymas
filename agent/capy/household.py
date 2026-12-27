@@ -286,15 +286,19 @@ class Household:
         tools = [search_visits, todays_list, tick_off, save_question]
         answer = self.helpers.scribe.ask(question, so_far, tools, context)
 
-        quotes = []
+        quotes, backing = [], str(self.settings.today())
         for quote in answer.quotes:
             if span := self._find(quote.visit, quote.words):
                 visit = self.visit_row(quote.visit)
+                backing += f" {span.text} {visit['day']}"
                 place = {"visit": quote.visit, "clinician": visit["clinician"], "day": visit["day"]}
                 quotes.append(place | {"quote": span.text, "start": span.start, "end": span.end})
         if answer.heard and not (quotes or did or listed):
             return {"answer": CANT_BACK_UP, "quotes": [], "heard": False, "did": []}
-        return {"answer": answer.answer, "quotes": quotes, "heard": answer.heard, "did": did}
+        words = answer.answer
+        if quotes and not listed and unsaid_numbers(words, backing):
+            words = "Here's what was said."  # a number crept in that nobody said, so let the quotes speak
+        return {"answer": words, "quotes": quotes, "heard": answer.heard, "did": did}
 
     def questions(self) -> list[dict]:
         return self.store.rows("SELECT id, text, who FROM questions ORDER BY at")
