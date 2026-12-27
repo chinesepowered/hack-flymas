@@ -63,7 +63,7 @@ export function AskPage({ me }: { me: SignedIn }) {
         ))}
         {thinking && <li className="capys thinking">Capy's thinking back</li>}
       </ol>
-      <div ref={end} />
+      <div ref={end} className="chat-end" />
       <form
         className="ask-box"
         onSubmit={(event: FormEvent) => {

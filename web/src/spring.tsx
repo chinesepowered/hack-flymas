@@ -15,10 +15,18 @@ const HEAD = { x: 68.4, y: 35.6 };
 const PICTURE_RATIO = 1920 / 818;
 
 /**
- * Capy's hot spring. Every job for today is a yuzu floating in the water. Tick one off and it hops onto
- * Capy's head.
+ * Capy's hot spring. Every job for today is a yuzu floating in the water. Tick one off, here or on the
+ * list, and it hops onto Capy's head.
  */
-export function Spring({ jobs, children }: { jobs: { id: string; done: boolean }[]; children: ReactNode }) {
+export function Spring<Job extends { id: string; title: string; done: boolean }>({
+  jobs,
+  onTick,
+  children,
+}: {
+  jobs: Job[];
+  onTick: (job: Job) => void;
+  children: ReactNode;
+}) {
   const [sweater, setSweater] = useState(false);
   const stacked = useRef<string[]>([]);
   const done = jobs.filter((job) => job.done).map((job) => job.id);
@@ -26,7 +34,7 @@ export function Spring({ jobs, children }: { jobs: { id: string; done: boolean }
     ...stacked.current.filter((id) => done.includes(id)),
     ...done.filter((id) => !stacked.current.includes(id)),
   ];
-  const size = Math.min(4.1, 29 / (0.8 * PICTURE_RATIO * Math.max(4, jobs.length)));
+  const size = Math.min(4.1, 27 / (0.8 * PICTURE_RATIO * Math.max(4, jobs.length)));
 
   return (
     <header className="spring">
@@ -42,13 +50,19 @@ export function Spring({ jobs, children }: { jobs: { id: string; done: boolean }
             zIndex: level < 0 ? 1 : 2 + level,
           };
           return (
-            <span
+            // The list below has the same jobs as proper buttons, so keyboards and screen readers use those.
+            <button
+              type="button"
               key={job.id}
+              tabIndex={-1}
+              aria-hidden="true"
               className={level < 0 ? "yuzu" : "yuzu on-head"}
               style={place as CSSProperties}
+              onClick={() => onTick(job)}
             >
+              <span>{job.title}</span>
               <img src="/art/yuzu.webp" alt="" />
-            </span>
+            </button>
           );
         })}
       </div>

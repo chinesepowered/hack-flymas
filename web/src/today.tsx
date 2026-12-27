@@ -23,7 +23,7 @@ export function TodayPage({ me, refreshMe }: { me: SignedIn; refreshMe: () => Pr
 
   return (
     <>
-      <Spring jobs={list}>
+      <Spring jobs={list} onTick={tick}>
         <h1>{greeting(me)}</h1>
         {today && (
           <>

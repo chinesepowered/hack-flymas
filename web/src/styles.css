@@ -85,12 +85,16 @@ main { width: min(1120px, 100%); margin: 0 auto; padding: 34px var(--gutter) 90p
 .sweater:hover { background: rgb(20 34 60 / 0.8); }
 .yuzu {
   position: absolute; left: calc(var(--x) * 1%); top: calc(var(--y) * 1%); width: calc(var(--size) * 1%);
-  transform: translate(-50%, -100%); pointer-events: none;
+  transform: translate(-50%, -100%); padding: 0; border: 0; background: none;
   /* Different curves for across and up make the hop an arc, and the overshoot is the landing. */
   transition: left 0.95s cubic-bezier(0.45, 0, 0.3, 1), top 0.95s cubic-bezier(0.2, 1.45, 0.45, 1);
 }
 .yuzu img { display: block; width: 100%; filter: brightness(0.93) saturate(0.95); animation: bob 5.2s ease-in-out infinite; animation-delay: calc(var(--beat) * 1s); -webkit-mask-image: linear-gradient(#000 70%, transparent 86%); mask-image: linear-gradient(#000 70%, transparent 86%); }
 .yuzu::before { content: ""; position: absolute; left: -22%; right: -22%; bottom: 6%; height: 26%; border-radius: 50%; background: radial-gradient(closest-side, rgb(12 44 48 / 0.55), transparent); }
+.yuzu span { position: absolute; z-index: 1; left: 50%; bottom: calc(100% + 8px); padding: 5px 13px; border-radius: 999px; background: #fff; color: var(--ink); font-size: 16px; font-weight: 650; white-space: nowrap; opacity: 0; transform: translate(-50%, 6px); transition: opacity 0.15s, transform 0.15s; pointer-events: none; }
+.yuzu:hover span { opacity: 1; transform: translate(-50%, 0); }
+.yuzu.on-head span { bottom: auto; top: 50%; left: calc(100% + 10px); transform: translate(6px, -50%); }
+.yuzu.on-head:hover span { transform: translate(0, -50%); }
 .yuzu.on-head img { animation: none; -webkit-mask-image: none; mask-image: none; transform: rotate(var(--tilt)); transition: transform 0.6s 0.4s; }
 .yuzu.on-head::before { opacity: 0; }
 @keyframes bob { 50% { transform: translateY(5%) rotate(4deg); } }
@@ -221,6 +225,8 @@ input[type="date"], input[type="email"], input[type="file"] { min-height: 50px; 
 .chat .capys { background: var(--snow); border-bottom-left-radius: 7px; }
 .chat .capys > p { font-size: 20px; }
 .chat .button { margin-top: 14px; }
+/* Stop short of the question box, which floats over the bottom of the page. */
+.chat-end { scroll-margin-bottom: 118px; }
 .thinking { color: var(--ink-soft); animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: 0.45; } }
 .ask-box { position: fixed; z-index: 3; bottom: 22px; left: 50%; translate: -50%; display: flex; gap: 8px; width: min(760px, 100% - 36px); padding: 8px; border-radius: 999px; background: #fff; box-shadow: 0 10px 34px -10px rgb(20 60 60 / 0.4); }
@@ -287,6 +293,7 @@ input[type="date"], input[type="email"], input[type="file"] { min-height: 50px; 
   .herd-head { grid-template-columns: 1fr; }
   .herd-head img { order: -1; width: 240px; }
   .ask-box { bottom: 84px; }
+  .chat-end { scroll-margin-bottom: 176px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
