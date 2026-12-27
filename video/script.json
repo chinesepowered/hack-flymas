@@ -1,0 +1,19 @@
+[
+  { "id": "hook", "lines": ["Quick question.", "What did your doctor tell you last time?", "We forget 40 to 80 percent of it right away.", "And almost half of what we do remember is wrong."] },
+  { "id": "title", "lines": ["So meet Checkup Capy,", "the calm capybara that comes to your appointments", "and remembers them for you."] },
+  { "id": "rosa", "lines": ["This is Rosa.", "She sees a physio for her knee,", "and she's just back from a blood pressure check.", "So she hands Capy the recording."] },
+  { "id": "work", "lines": ["Capy listens,", "writes it down in plain words,", "and checks every note against what was really said."] },
+  { "id": "note", "lines": ["Each note keeps the exact words.", "Tap it, and you hear your doctor say it."] },
+  { "id": "aside", "lines": ["And if nobody said it,", "it doesn't go on the list."] },
+  { "id": "clash", "lines": ["Now, the good bit.", "Last month, Rosa's physio said this."] },
+  { "id": "clash2", "lines": ["And today, her doctor said this."] },
+  { "id": "clash3", "lines": ["Advil is ibuprofen.", "They've never met, so neither of them knew.", "But Capy was in both rooms."] },
+  { "id": "today", "lines": ["Every job for today is a yuzu in the hot spring.", "And when it's done, it goes on Capy's head."] },
+  { "id": "ask", "lines": ["Ask anything, and Capy only answers with what it heard.", "If it wasn't said, it tells you,", "and saves the question for next time."] },
+  { "id": "herd", "lines": ["Family can look in too,", "each with their own sign-in."] },
+  { "id": "sprite", "lines": ["Capy lives on a Fly.io Sprite.", "It sleeps between visits,", "and wakes itself up at eight every morning."] },
+  { "id": "partners", "lines": ["Deepgram is its ears and its voice.", "Pinecone is its memory.", "Box is its filing cabinet.", "And WorkOS is the front door."] },
+  { "id": "keys", "lines": ["Every key stays in a Sprites connector,", "so Capy never holds a single one."] },
+  { "id": "end", "lines": ["Checkup Capy.", "Soak it all in."] },
+  { "id": "sweater", "lines": ["Oh, and yes.", "There's a sweater."] }
+]

@@ -1,0 +1,66 @@
+/* Only for the demo video: titles, captions, a pointer and the closing diagram, laid over the real app. */
+#film { position: fixed; inset: 0; z-index: 90; pointer-events: none; color: #fff; font-family: var(--body); }
+#film h1, #film h2 { font-family: var(--display); font-weight: 500; }
+.film .spring { transition: height 1s cubic-bezier(0.5, 0, 0.2, 1); }
+.film .spring-words, .film nav, .film .guest, .film .sweater { transition: opacity 0.5s; }
+.film.opening .spring { height: 100vh !important; }
+.film.opening .spring-words, .film.opening nav, .film.opening .guest, .film.opening .sweater { opacity: 0; }
+.film.opening .guest { margin-top: -45px; }
+
+.film .working { padding-top: 0; gap: 18px; }
+.film .working-art { height: 316px; }
+
+.scene { position: absolute; inset: 0; opacity: 0; transition: opacity 0.6s; }
+.scene.on { opacity: 1; }
+
+#pointer { position: absolute; left: 0; top: 0; width: 34px; height: 34px; transform: translate(1100px, 900px); transition: transform 0.7s cubic-bezier(0.45, 0, 0.2, 1); filter: drop-shadow(0 3px 4px rgb(0 0 0 / 0.35)); z-index: 9; }
+#ring { position: absolute; left: 0; top: 0; width: 60px; height: 60px; margin: -30px 0 0 -30px; border: 4px solid var(--yuzu); border-radius: 50%; opacity: 0; z-index: 8; }
+#ring.go { animation: ring 0.5s ease-out; }
+@keyframes ring { 0% { opacity: 1; scale: 0.3; } 100% { opacity: 0; scale: 1.25; } }
+
+#caption { position: absolute; left: 50%; bottom: 26px; translate: -50%; padding: 9px 24px 11px; border-radius: 16px; background: rgb(18 32 36 / 0.88); font-size: 27px; font-weight: 600; line-height: 1.3; white-space: nowrap; opacity: 0; transition: opacity 0.18s; z-index: 7; }
+#caption.on { opacity: 1; }
+
+/* Ten things the doctor told you */
+#hook { background: #1a4844; display: grid; align-content: center; justify-items: center; gap: 64px; }
+#hook h1 { font-size: 58px; text-align: center; min-height: 72px; transition: opacity 0.3s; }
+#hook div { display: flex; gap: 20px; }
+#hook img { width: 96px; scale: 0; transition: scale 0.45s cubic-bezier(0.3, 1.7, 0.5, 1), opacity 0.7s, transform 0.7s cubic-bezier(0.5, 0, 0.8, 0.5), filter 0.5s; }
+#hook img.in { scale: 1; }
+#hook img.gone { opacity: 0; transform: translateY(150px) rotate(50deg); }
+#hook img.wrong { filter: grayscale(1) brightness(0.75); transform: rotate(-150deg); }
+#hook small { position: absolute; bottom: 34px; font-size: 18px; opacity: 0; transition: opacity 0.5s; }
+#hook small.on { opacity: 0.75; }
+
+#title { display: grid; align-content: center; padding-left: 110px; }
+#title h1 { font-size: 128px; line-height: 1.02; text-shadow: 0 4px 30px rgb(16 26 60 / 0.6); }
+#title h2 { margin-top: 26px; font-size: 40px; text-shadow: 0 2px 16px rgb(16 26 60 / 0.8); opacity: 0; transition: opacity 0.6s; }
+#title h2.on { opacity: 1; }
+
+/* Where Capy lives */
+#home { background: var(--mist); color: var(--ink); }
+#home .house { position: absolute; left: 90px; top: 104px; width: 440px; height: 560px; border-radius: 40px; background: var(--dusk); color: #fff; }
+#home .house::before { content: ""; position: absolute; inset: 12px; border: 3px dashed rgb(255 255 255 / 0.35); border-radius: 30px; }
+#home .house h1 { position: absolute; top: 40px; width: 100%; text-align: center; font-size: 40px; }
+#home .house p { position: absolute; bottom: 42px; width: 100%; text-align: center; font-size: 25px; font-weight: 600; transition: opacity 0.4s; }
+#home .house img { position: absolute; left: 50%; translate: -50%; transition: opacity 0.6s, scale 0.6s cubic-bezier(0.3, 1.5, 0.5, 1); }
+#home .asleep { bottom: 128px; width: 350px; }
+#home .awake { bottom: 104px; height: 330px; width: auto; opacity: 0; scale: 0.85; }
+#home .morning .asleep, #home .night, #home .morning .day { opacity: 0; }
+#home .house:not(.morning) .night, #home .morning .day { opacity: 1; }
+#home .house:not(.morning) .day { opacity: 0; }
+#home .morning .awake { opacity: 1; scale: 1; }
+#home svg.lines { position: absolute; inset: 0; width: 100%; height: 100%; }
+#home .lines path { fill: none; stroke: var(--spring); stroke-width: 4; stroke-dasharray: 700; stroke-dashoffset: 700; transition: stroke-dashoffset 0.7s ease-out; }
+#home .lines path.on { stroke-dashoffset: 0; }
+#home .gate { position: absolute; left: 640px; top: 56px; width: 180px; height: 646px; border-radius: 30px; background: var(--yuzu-wash); opacity: 0; transition: opacity 0.5s; }
+#home .gate.on { opacity: 1; }
+#home .gate b { position: absolute; top: 20px; left: 30px; right: 30px; text-align: center; font: 500 21px/1.2 var(--display); }
+#home .key { position: absolute; left: 695px; width: 70px; height: 70px; margin-top: -35px; display: grid; place-items: center; border-radius: 50%; background: #fff; scale: 0; transition: scale 0.45s cubic-bezier(0.3, 1.7, 0.5, 1); }
+#home .key.on { scale: 1; }
+#home .key svg { width: 42px; }
+#home li { position: absolute; left: 912px; display: grid; grid-template-columns: 118px 1fr; gap: 24px; align-items: center; height: 132px; margin-top: -66px; opacity: 0; transform: translateX(26px); transition: opacity 0.5s, transform 0.6s cubic-bezier(0.3, 1.4, 0.5, 1); }
+#home li.on { opacity: 1; transform: none; }
+#home li img { height: 128px; width: auto; justify-self: center; }
+#home li b { display: block; font: 500 34px/1.15 var(--display); }
+#home li span { font-size: 23px; color: var(--ink-soft); }
