@@ -1,0 +1,174 @@
+"""Rosa's household: a made-up patient, so anyone can try Capy without signing in or sharing anything.
+
+Rosa and her clinicians are fictional and their voices are synthetic. If connectors are connected, guests
+use the real partners. If not, the stand-ins below replay what those services would return for the two
+sample recordings. The checking, matching, lists and playback are the real code either way.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from datetime import date, timedelta
+from pathlib import Path
+
+from . import deepgram
+from .gateway import Gateway
+from .helpers import LocalMemory, NoCabinet, PineconeMemory, stems
+from .household import Helpers, Household
+from .pinecone import Passage
+from .scribe import Answer, Mismatch, Note, Quote, Scribe, VisitNotes
+from .settings import Settings
+from .store import Store
+from .transcript import Utterance, Word
+from .workos import Person
+
+SAMPLE = Path(__file__).parent / "sample"
+ROSA = Person("guest", "Rosa", owner=True)
+WEEKS_BETWEEN_VISITS = 4
+
+
+def note(kind: str, title: str, quote: str, detail: str = "", repeats: str = "once", **rest) -> Note:
+    blank = {"medicine": "", "due_in_days": None, "due_date": None, "urgent": False}
+    return Note(kind=kind, title=title, quote=quote, detail=detail, repeats=repeats, **(blank | rest))
+
+
+KNEE = VisitNotes(
+    title="Knee physio",
+    clinician="Priya",
+    clinician_speakers=[0],
+    summary="The swelling in your knee has come down. Keep icing it and keep up the leg raises.",
+    notes=[
+        note("do", "Ice your knee for 15 minutes", "Put ice on it for 15 minutes when you get home", "After your walk.", "every_day"),
+        note("do", "Take Advil if your knee hurts", "Advil is fine. Just take it with food.", "With food.", "as_needed", medicine="Advil"),
+        note("do", "Do 10 straight leg raises", "Keep up the straight leg raises, 10 on each side, every day", "10 on each side.", "every_day"),
+        note("return", "See Priya again", "come back and see me in eight weeks", due_in_days=56),
+    ],
+)  # fmt: skip
+
+PRESSURE = VisitNotes(
+    title="Blood pressure check",
+    clinician="Dr. Okafor",
+    clinician_speakers=[0],
+    summary="Your blood pressure was higher than Dr. Okafor would like. You're starting one new pill to bring it down.",
+    notes=[
+        note("do", "Take lisinopril 10 mg", "start lisinopril, 10 milligrams, once a day in the morning", "Once a day, in the morning.", "every_day", medicine="lisinopril"),
+        note("avoid", "No ibuprofen", "No ibuprofen while you're on this. It can push your blood pressure back up, and it's hard on your kidneys.", "It can push your blood pressure back up.", medicine="ibuprofen"),
+        note("do", "Check your blood pressure", "Check your blood pressure at home every morning, and write it down", "Every morning, and write it down.", "every_day"),
+        note("do", "Get a blood test", "get a blood test in two weeks", due_in_days=14),
+        note("watch", "Dizzy when you stand up? Call the office", "If you feel dizzy when you stand up, call the office", repeats="as_needed"),
+        note("watch", "Lips or face swelling? Call 911", "if your lips or your face swell up, don't wait for us. Call 911", "Don't wait for the office.", "as_needed", urgent=True),
+        note("return", "See Dr. Okafor again", "I'll see you back here in six weeks", due_in_days=42),
+        # Wrong on purpose, so you can watch it get caught: Priya said "with food", about a different pill.
+        note("do", "Take lisinopril with food", "take your lisinopril with food", "", "every_day", medicine="lisinopril"),
+    ],
+)  # fmt: skip
+
+ADVIL = Mismatch(
+    topic="Advil and ibuprofen",
+    why="Advil is a brand name for ibuprofen. They're the same medicine.",
+    newer_quote="No ibuprofen while you're on this",
+    earlier_visit="knee",
+    earlier_quote="Advil is fine. Just take it with food.",
+    question="My physio said Advil is fine for my knee. Is that still OK with my new blood pressure pill?",
+)
+
+
+def recording(name: str) -> bytes:
+    return (SAMPLE / f"{name}.mp3").read_bytes()
+
+
+def heard(name: str) -> list[Utterance]:
+    return [
+        Utterance(u["speaker"], u["start"], u["end"], u["text"], tuple(Word(*w) for w in u["words"]))
+        for u in json.loads((SAMPLE / f"{name}.transcript.json").read_text())
+    ]
+
+
+def move_in(store: Store, settings: Settings, gateway: Gateway) -> Household:
+    """A fresh copy of Rosa's household. The physio visit is already there; the doctor's is waiting to be heard."""
+    household = Household(store, settings, stand_ins(store))
+    if not store.row("SELECT id FROM visits WHERE id = 'knee'"):
+        store.put("facts", {"name": "name", "value": ROSA.name})
+        day = settings.today() - timedelta(weeks=WEEKS_BETWEEN_VISITS)
+        household.process(household.add(recording("knee"), "audio/mpeg", day, "Rosa", visit="knee"))
+    household.helpers = helpers(store, settings, gateway)
+    return household
+
+
+def helpers(store: Store, settings: Settings, gateway: Gateway) -> Helpers:
+    """Real partners where they're connected. Guests never write to anyone's Box."""
+    chosen = stand_ins(store)
+    if gateway.has("deepgram"):
+        chosen.transcribe = lambda audio, kind, medicines: deepgram.transcribe(gateway, audio, kind, medicines)
+        chosen.hear = lambda audio, kind: deepgram.hear_question(gateway, audio, kind)
+        chosen.speak = lambda text: deepgram.speak(gateway, text, settings.voice)
+    if gateway.has("anthropic"):
+        chosen.scribe = Scribe(gateway, settings.model)
+    if gateway.has("pinecone"):
+        chosen.memory = PineconeMemory(gateway, "guests")
+    return chosen
+
+
+def stand_ins(store: Store) -> Helpers:
+    return Helpers(
+        transcribe=lambda audio, kind, medicines: heard("pressure" if audio == recording("pressure") else "knee"),
+        hear=lambda audio, kind: "",
+        speak=lambda text: None,  # the page falls back to your browser's own voice
+        scribe=StandInScribe(),
+        memory=LocalMemory(store),
+        cabinet=NoCabinet(),
+    )
+
+
+class StandInScribe:
+    """Replays the two sample visits, and answers questions by looking up quotes. No language model."""
+
+    def notes(self, utterances: list[Utterance], day: date) -> VisitNotes:
+        return PRESSURE if any("lisinopril" in u.text for u in utterances) else KNEE
+
+    def mismatches(self, new: list[Passage], earlier: list[Passage]) -> list[Mismatch]:
+        return [ADVIL] if any("ibuprofen" in p.text for p in new) and any("Advil" in p.text for p in earlier) else []
+
+    def ask(self, question: str, so_far: list[dict], tools: list[Callable], context: str) -> Answer:
+        tool = {function.__name__: function for function in tools}
+        asked = stems(question)
+        today = json.loads(tool["todays_list"]())
+
+        for mix in today["mixed"]:
+            if asked & stems(mix["topic"]):
+                sides = (mix["newer"], mix["earlier"])
+                return Answer(
+                    answer=f"Your visits don't agree on this. {mix['why']} "
+                    f"I'd call {mix['newer']['clinician']}'s office before you decide.",
+                    quotes=[Quote(visit=side["visit"], words=side["quote"]) for side in sides],
+                    heard=True,
+                )
+
+        said = question.lower()
+        if said.startswith(("save", "yes")) and (last := [t["text"] for t in so_far if t["who"] == "You"]):
+            tool["save_question"](last[-1])
+            return Answer(answer="Saved. I'll have it ready for your next visit.", quotes=[], heard=True)
+        if any(done in said for done in ("i took", "i did", "i've done", "i iced", "i checked", "done with")):
+            for item in today["list"]:
+                if not item["done"] and len(asked & stems(item["title"])) > 0:
+                    tool["tick_off"](item["id"])
+                    return Answer(answer=f"Lovely. I've ticked off \u201c{item['title']}\u201d.", quotes=[], heard=True)
+
+        best, words, visit, vocabulary = 0, "", "", set()
+        for line in tool["search_visits"](question).splitlines():
+            place, _, text = line.partition("] ")
+            if ": " not in text:
+                continue
+            vocabulary |= stems(text)
+            for sentence in text.rsplit(": ", 1)[1].replace("? ", "?|").replace(". ", ".|").split("|"):
+                overlap = len(asked & stems(sentence))
+                if overlap > best:
+                    best, words, visit = overlap, sentence, place.removeprefix("[visit ").split(",")[0]
+        closest = [Quote(visit=visit, words=words)] if best else []
+        if closest and asked <= vocabulary:
+            return Answer(answer="Here's what was said.", quotes=closest, heard=True)
+        lead = "I didn't hear that at any of your visits."
+        if closest:
+            lead = "I didn't hear that exactly. This is the closest thing anyone said."
+        return Answer(answer=f"{lead} Want me to save it as a question for next time?", quotes=closest, heard=False)
