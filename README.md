@@ -35,7 +35,7 @@ Language models write good notes, and sometimes they write a good note about som
 3. Every number in the note is in the quote.
 4. The medicine in the note is in the quote.
 
-A note that fails is set aside, with the reason. Clash warnings get the same treatment, and both sides have to be on tape. So do answers: a quote or a number nobody said never reaches you. It lives in [`transcript.py`](agent/capy/transcript.py), which is under 80 lines long and the most important file here.
+A note that fails is set aside, with the reason. Clash warnings get the same treatment, and both sides have to be on tape. So do answers: a quote or a number nobody said never reaches you. It lives in [`transcript.py`](agent/capy/transcript.py), which is under 100 lines long and the most important file here.
 
 ## Sponsors at a glance
 
@@ -85,7 +85,8 @@ Capy uses Pinecone's new Documents API so that one field does both. `text` is de
 
 - **Noticing clashes.** For each new piece of advice, Capy searches your *other* visits. That's how "No ibuprofen while you're on this" finds "Advil is fine" from a month earlier.
 - **Answering questions.** The agent searches, reads and quotes. Passages are stored as short exchanges, because "that's fine" only means something next to its question.
-- **Forgetting properly.** Every search names the visits you still have, and forgetting a visit deletes it from the index.
+- **Not missing the last one.** A new visit takes up to a minute to become searchable, so Capy checks the Sprite's own copy too. Two visits added back to back still get compared.
+- **Forgetting properly.** Every search names the visits you still have, and forgetting a visit deletes it from the index and the Sprite.
 
 ## Box: filing cabinet
 
@@ -119,7 +120,7 @@ You need [uv](https://docs.astral.sh/uv/) and [pnpm](https://pnpm.io).
 
 Open http://localhost:8080 and press **Let Capy listen**. You'll be visiting Rosa, who sees a physio and a doctor. Rosa and her clinicians are made up, and their voices are synthetic. One note in her visit is wrong on purpose, so you can watch the check catch it.
 
-With no connectors attached, stand-ins replay what each partner would return for Rosa's two recordings, and the app says so. The checking, matching, lists and playback are the real code either way.
+With no connectors attached, stand-ins replay what each partner would return for Rosa's two recordings, and the app says which ones. The checking, matching, lists and playback are the real code either way.
 
 To put Capy on your own Sprite, with your own visits, follow [the deploy guide](deploy/README.md). It's one script.
 
@@ -129,7 +130,7 @@ To put Capy on your own Sprite, with your own visits, follow [the deploy guide](
 cd agent && uv run pytest -n 4
 ```
 
-There are 64 tests and they take about ten seconds. They cover the whole live path, from signing in to the morning job, against a fake gateway that copies the documented behavior of all five services. We also checked the requests Capy sends to Pinecone, Deepgram and Box against the API definitions those companies publish.
+There are 80 tests and they take about fifteen seconds. They cover the whole live path, from signing in to the morning job, against a fake gateway that copies the documented behavior of all five services, including what happens when each one goes down. We also checked the requests Capy sends to Pinecone, Deepgram and Box against the API definitions those companies publish.
 
 ## Please be careful with it
 
