@@ -35,6 +35,7 @@ class FakeGateway:
         self.members = {"user_rosa": "admin", "user_mina": "member"}
         self.signing_in = "user_rosa"
         self.down: set[str] = set()
+        self.still_indexing = False  # Pinecone takes up to a minute before new documents can be found
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.root = f"http://127.0.0.1:{self.server.server_port}/v1/gateway"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -95,7 +96,7 @@ class FakeGateway:
             return 200, {}
         if action == "search":
             assert r["json"]["fusion"] == {"type": "rrf"}, "mixing clause types needs fusion"
-            visits = r["json"]["filter"]["visit"]["$in"]
+            visits = [] if self.still_indexing else r["json"]["filter"]["visit"]["$in"]
             found = [d for d in self.documents.values() if d["visit"] in visits and d["namespace"] == namespace]
             matches = [{"_id": d["_id"], "_score": 0.5} | {f: d[f] for f in r["json"]["include_fields"]} for d in found]
             return 200, {"matches": matches[: r["json"]["top_k"]], "namespace": namespace, "usage": {}}
@@ -187,7 +188,7 @@ class FakeGateway:
         """Searches once, then answers with whatever self.answer says."""
         last = body["messages"][-1]["content"]
         if isinstance(last, list) and last[0].get("type") == "tool_result":
-            visit = re.search(r"\[visit (\w+),", json.dumps(last))
+            visit = re.search(r"\[visit (\w+),[^\[]*dizzy", json.dumps(last))
             answer = json.dumps(self.answer(visit.group(1) if visit else ""))
             return _message([{"type": "text", "text": answer}], "end_turn")
         search = {"type": "tool_use", "id": "tool_1", "name": "search_visits", "input": {"query": "dizzy"}}

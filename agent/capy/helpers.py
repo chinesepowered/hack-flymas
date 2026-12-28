@@ -6,18 +6,21 @@ message. Everything else keeps working in a simpler way, and the Herd page says 
 
 from __future__ import annotations
 
+import logging
 import math
 from collections import Counter
 
 from . import deepgram, pinecone
 from .box import Box
-from .gateway import Gateway
+from .gateway import ConnectorError, Gateway
 from .household import Helpers
 from .pinecone import Passage
 from .scribe import Scribe
 from .settings import Settings
 from .store import Store
 from .transcript import tokens
+
+log = logging.getLogger("capy")
 
 COMMON = set(
     "a about after all am an and any anything are as at be been but by can could did do does for from get had has have how "
@@ -32,25 +35,40 @@ def live(gateway: Gateway, settings: Settings, store: Store) -> Helpers:
         hear=lambda audio, kind: deepgram.hear_question(gateway, audio, kind),
         speak=lambda text: deepgram.speak(gateway, text, settings.voice),
         scribe=Scribe(gateway, settings.model),
-        memory=PineconeMemory(gateway, "herd") if gateway.has("pinecone") else LocalMemory(store),
+        memory=PineconeMemory(gateway, "herd", store) if gateway.has("pinecone") else LocalMemory(store),
         cabinet=Box(gateway) if gateway.has("box") else NoCabinet(),
     )
 
 
 class PineconeMemory:
-    def __init__(self, gateway: Gateway, household: str):
+    """Pinecone, with the Sprite's own copy beside it.
+
+    A new visit takes up to a minute to become searchable in Pinecone. Two visits added back to back
+    should still be compared, and so should one added while Pinecone is down.
+    """
+
+    def __init__(self, gateway: Gateway, household: str, store: Store):
         self.gateway, self.household, self.ready = gateway, household, False
+        self.nearby = LocalMemory(store)
 
     def remember(self, passages: list[Passage]) -> None:
+        self.nearby.remember(passages)
         if not self.ready:
             pinecone.set_up(self.gateway)
             self.ready = True
         pinecone.remember(self.gateway, self.household, passages)
 
     def search(self, query: str, visits: list[str], limit: int = 6) -> list[Passage]:
-        return pinecone.search(self.gateway, self.household, query, visits, limit)
+        try:
+            found = pinecone.search(self.gateway, self.household, query, visits, limit)
+        except ConnectorError as error:
+            log.warning("searching the Sprite's own copy: %s", error)
+            found = []
+        already = {(passage.visit, passage.n) for passage in found}
+        return found + [p for p in self.nearby.search(query, visits, limit) if (p.visit, p.n) not in already]
 
     def forget(self, visit: str) -> None:
+        self.nearby.forget(visit)
         pinecone.forget(self.gateway, self.household, visit)
 
 

@@ -12,15 +12,18 @@ import os
 import httpx
 
 CONNECTORS = ("deepgram", "pinecone", "box", "workos", "anthropic")
+NAMES = {"deepgram": "Deepgram", "pinecone": "Pinecone", "box": "Box", "workos": "WorkOS", "anthropic": "Claude"}
 
 
 class ConnectorError(RuntimeError):
     """A connector is missing, not shared with this Sprite, or its service said no."""
 
-    def __init__(self, connector: str, message: str, status: int | None = None):
+    def __init__(self, connector: str, message: str, status: int | None = None, setup: bool = False):
         super().__init__(f"{connector}: {message}")
-        self.connector = connector
         self.status = status
+        # What to tell people. The details above are for the log.
+        name = NAMES[connector]
+        self.plain = f"{name} isn't connected: {message}." if setup else f"Capy couldn't get through to {name}."
 
 
 class Gateway:
@@ -63,7 +66,7 @@ class Gateway:
                 if self.state.get(connector) == "restricted"
                 else "no connector is set up"
             )
-            raise ConnectorError(connector, hint)
+            raise ConnectorError(connector, hint, setup=True)
         return self.bases[connector]
 
     def call(self, connector: str, method: str, path: str, **kwargs) -> httpx.Response:
@@ -81,10 +84,10 @@ def _pick(name: str, connections: list[dict]) -> dict | None:
     for connection in connections:
         if str(connection.get("provider", "")).lower() == name:
             return connection
-    if name == "workos":  # a Custom API connector, so the name is in its label or base URL instead
-        for connection in connections:
-            if "workos" in json.dumps(connection).lower():
-                return connection
+    for connection in connections:  # a Custom API connector has the name in its label or base URL instead
+        custom = "custom" in str(connection.get("provider", "")).lower() or name == "workos"
+        if custom and name in json.dumps(connection).lower():
+            return connection
     return None
 
 

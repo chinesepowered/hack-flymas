@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import guest
-from .gateway import ConnectorError, Gateway
+from .gateway import NAMES, ConnectorError, Gateway
 from .helpers import live
 from .household import Household, Trouble
 from .settings import Settings
@@ -32,14 +32,13 @@ STAY_SIGNED_IN = 14 * 24 * 3600
 CHECK_THE_HERD_EVERY = 600  # seconds
 TRUST_AN_OLD_CHECK_FOR = 3600  # if WorkOS can't be reached
 GUESTS_KEPT = 200
-GUEST_LIMITS = {"question": 400, "visit": 150}  # a day, across all guests, so a busy demo can't run up a bill
 
 PARTNERS = {
-    "deepgram": ("Deepgram", "Listens, and reads your day aloud"),
-    "anthropic": ("Claude", "Writes the notes and answers questions"),
-    "pinecone": ("Pinecone", "Remembers every visit"),
-    "box": ("Box", "Files each visit in your own folder"),
-    "workos": ("WorkOS", "Signs people in and keeps the log"),
+    "deepgram": "Listens, and reads your day aloud",
+    "anthropic": "Writes the notes and answers questions",
+    "pinecone": "Remembers every visit",
+    "box": "Files each visit in your own folder",
+    "workos": "Signs people in and keeps the log",
 }
 
 
@@ -81,7 +80,7 @@ class Capy:
         self.jobs = ThreadPoolExecutor(max_workers=3, thread_name_prefix="capy")
         self.guests: dict[str, Household] = {}
         self.moving_in = threading.Lock()
-        self.guest_use: dict[tuple[str, str], int] = {}
+        self.guest_house = guest.GuestHouse(settings, self.gateway)
         self.home: Household | None = None
         if not settings.guest:
             store = Store(settings.home / "household")
@@ -95,14 +94,8 @@ class Capy:
             if name not in self.guests:
                 folder = self.settings.home / "guests"
                 self._tidy(folder)
-                self.guests[name] = guest.move_in(Store(folder / name), self.settings, self.gateway)
+                self.guests[name] = self.guest_house.welcome(Store(folder / name))
             return self.guests[name]
-
-    def allow_guest(self, kind: str) -> None:
-        key = (self.settings.today().isoformat(), kind)
-        self.guest_use[key] = self.guest_use.get(key, 0) + 1
-        if self.guest_use[key] > GUEST_LIMITS[kind]:
-            raise HTTPException(429, "Capy has had a lot of visitors today. Please come back tomorrow.")
 
     def _tidy(self, folder: Path) -> None:
         old = sorted(folder.glob("*"), key=lambda path: path.stat().st_mtime, reverse=True)[GUESTS_KEPT:]
@@ -139,8 +132,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        if capy.home:
-            capy.jobs.submit(capy.home.catch_up)
+        capy.jobs.submit(capy.home.catch_up if capy.home else capy.guest_house.get_ready)
         yield
         capy.jobs.shutdown(wait=False, cancel_futures=True)
 
@@ -244,7 +236,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "for": home.store.fact("name"),
             "hour": settings.now().hour,
             "hears": capy.gateway.has("deepgram"),
-            "stand_ins": settings.guest and not capy.gateway.bases,
             "waiting": settings.guest and not home.store.row("SELECT id FROM visits WHERE id = 'pressure'"),
         }
 
@@ -323,7 +314,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def add_sample(home: Home, who: Who, request: Request, later: BackgroundTasks):
         if not settings.guest:
             raise HTTPException(404)
-        capy.allow_guest("visit")
         visit = home.add(guest.recording("pressure"), "audio/mpeg", settings.today(), who.name, visit="pressure")
         look(request, later, home, who, "visit.added", visit)
         capy.jobs.submit(home.process, visit)
@@ -364,15 +354,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/ask")
     def ask(body: Question, home: Home, who: Who, request: Request, later: BackgroundTasks):
-        if settings.guest:
-            capy.allow_guest("question")
         look(request, later, home, who, "question.asked", "household")
         return home.ask(body.text, [turn.model_dump() for turn in body.so_far], who.name)
 
     @app.post("/api/hear")
     def hear(home: Home, audio: Annotated[UploadFile, File()]):
-        if settings.guest:
-            capy.allow_guest("question")
         spoken = audio.file.read(AUDIO_LIMIT)
         return {"text": home.helpers.hear(spoken, (audio.content_type or "audio/webm").split(";")[0])}
 
@@ -390,15 +376,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/herd")
     def herd(home: Home):
-        state = capy.gateway.state
-        partners = [
-            {
-                "name": name,
-                "job": job,
-                "state": state[key] if state[key] != "missing" or not settings.guest else "stand-in",
-            }
-            for key, (name, job) in PARTNERS.items()
-        ]
+        def state(key: str) -> str:
+            # Guests never sign in or write to anyone's Box, even when those are connected.
+            real = capy.gateway.state[key]
+            return "stand-in" if settings.guest and (real != "connected" or key in ("box", "workos")) else real
+
+        partners = [{"name": NAMES[key], "job": job, "state": state(key)} for key, job in PARTNERS.items()]
         if settings.guest:
             people = [{"name": "Rosa", "owner": True}, {"name": "Mina, her daughter", "owner": False}]
         else:
@@ -428,8 +411,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(ConnectorError)
     def connector_trouble(_: Request, error: ConnectorError):
         log.warning("%s", error)
-        name = PARTNERS[error.connector][0]
-        return JSONResponse({"detail": f"Capy couldn't get through to {name}. Please try again in a moment."}, 502)
+        return JSONResponse({"detail": f"{error.plain} Please try again in a moment."}, 502)
 
     @app.exception_handler(Trouble)
     def trouble(_: Request, error: Trouble):

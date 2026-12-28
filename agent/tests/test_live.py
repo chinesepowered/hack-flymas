@@ -80,10 +80,27 @@ def test_a_partner_being_down_does_not_lose_the_notes(rosa, gateway):
     assert rosa.get(f"/api/visits/{visit['id']}").json()["problem"] is None
 
 
+def test_two_visits_added_back_to_back_are_still_compared(rosa, gateway):
+    gateway.still_indexing = True
+    add_visit(rosa, "knee", weeks_ago=4)
+    assert add_visit(rosa, "pressure")["mixed"], "the first visit isn't searchable in Pinecone yet"
+
+
+def test_pinecone_being_down_does_not_hide_a_clash(rosa, gateway):
+    add_visit(rosa, "knee", weeks_ago=4)
+    gateway.down = {"pinecone"}
+    visit = add_visit(rosa, "pressure")
+    assert visit["mixed"] and "again in the morning" in visit["problem"]
+    gateway.down = set()
+    rosa.app.state.capy.home.catch_up()
+    assert rosa.get(f"/api/visits/{visit['id']}").json()["problem"] is None
+    assert visit["id"] in {document["visit"] for document in gateway.documents.values()}
+
+
 def test_if_capy_cannot_hear_it_says_so_and_keeps_the_recording(rosa, gateway):
     gateway.down = {"deepgram"}
     visit = add_visit(rosa, "pressure")
-    assert visit["step"] == "stuck" and "deepgram" in visit["problem"]
+    assert (visit["step"], visit["problem"]) == ("stuck", "Capy couldn't get through to Deepgram.")
     assert rosa.get(f"/api/visits/{visit['id']}/audio").content == guest.recording("pressure")
 
 
@@ -210,6 +227,17 @@ def test_a_connector_that_is_not_shared_is_explained(tmp_path, gateway, capsys):
     told = capsys.readouterr().out
     assert "set up, but this Sprite isn't on its access list" in told
     assert "not set up (needed)" in told
+
+
+def test_a_partner_can_also_be_a_custom_api_connector(tmp_path, gateway):
+    gateway.connections[0] = {
+        "provider": "custom_api",
+        "id": "conn_dg",
+        "provider_info": {"base_url": "https://api.deepgram.com"},
+    }
+    capy = Capy(settings(tmp_path, gateway.root))
+    assert capy.gateway.bases["deepgram"].endswith("/custom_api/conn_dg")
+    assert capy.gateway.bases["workos"].endswith("/custom_api/conn_wos")
 
 
 def test_without_pinecone_or_box_it_still_works_on_the_sprite(tmp_path, gateway):

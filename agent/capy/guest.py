@@ -1,19 +1,24 @@
 """Rosa's household: a made-up patient, so anyone can try Capy without signing in or sharing anything.
 
 Rosa and her clinicians are fictional and their voices are synthetic. If connectors are connected, guests
-use the real partners. If not, the stand-ins below replay what those services would return for the two
-sample recordings. The checking, matching, lists and playback are the real code either way.
+use the real partners. If not, or if one of them fails, the stand-ins below replay what those services
+would return for the two sample recordings, and the page says which partners they're covering for. The
+checking, matching, lists and playback are the real code either way.
 """
 
 from __future__ import annotations
 
 import json
+import logging
+from collections import Counter
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 from . import deepgram
-from .gateway import Gateway
+from .gateway import ConnectorError, Gateway
 from .helpers import LocalMemory, NoCabinet, PineconeMemory, stems
 from .household import Helpers, Household
 from .pinecone import Passage
@@ -22,6 +27,8 @@ from .settings import Settings
 from .store import Store
 from .transcript import Utterance, Word
 from .workos import Person
+
+log = logging.getLogger("capy")
 
 SAMPLE = Path(__file__).parent / "sample"
 ROSA = Person("guest", "Rosa", owner=True)
@@ -85,29 +92,87 @@ def heard(name: str) -> list[Utterance]:
     ]
 
 
-def move_in(store: Store, settings: Settings, gateway: Gateway) -> Household:
-    """A fresh copy of Rosa's household. The physio visit is already there; the doctor's is waiting to be heard."""
-    household = Household(store, settings, stand_ins(store))
-    if not store.row("SELECT id FROM visits WHERE id = 'knee'"):
-        store.put("facts", {"name": "name", "value": ROSA.name})
-        day = settings.today() - timedelta(weeks=WEEKS_BETWEEN_VISITS)
-        household.process(household.add(recording("knee"), "audio/mpeg", day, "Rosa", visit="knee"))
-    household.helpers = helpers(store, settings, gateway)
-    return household
+# How often all guests together may use the real partners in a day, so a busy demo can't run up a bill.
+A_DAY = {"transcribe": 40, "notes": 40, "mismatches": 40, "remember": 200, "ask": 100, "speak": 40, "hear": 40}
 
 
-def helpers(store: Store, settings: Settings, gateway: Gateway) -> Helpers:
-    """Real partners where they're connected. Guests never write to anyone's Box."""
-    chosen = stand_ins(store)
-    if gateway.has("deepgram"):
-        chosen.transcribe = lambda audio, kind, medicines: deepgram.transcribe(gateway, audio, kind, medicines)
-        chosen.hear = lambda audio, kind: deepgram.hear_question(gateway, audio, kind)
-        chosen.speak = lambda text: deepgram.speak(gateway, text, settings.voice)
-    if gateway.has("anthropic"):
-        chosen.scribe = Scribe(gateway, settings.model)
-    if gateway.has("pinecone"):
-        chosen.memory = PineconeMemory(gateway, "guests")
-    return chosen
+class GuestHouse:
+    """Gives every guest their own copy of Rosa's household."""
+
+    def __init__(self, settings: Settings, gateway: Gateway):
+        self.settings, self.gateway = settings, gateway
+        self.used: Counter[tuple[date, str]] = Counter()
+
+    def welcome(self, store: Store) -> Household:
+        """The physio visit is already there. The doctor's is waiting to be heard."""
+        household = Household(store, self.settings, stand_ins(store))
+        if not store.row("SELECT id FROM visits WHERE id = 'knee'"):
+            store.put("facts", {"name": "name", "value": ROSA.name})
+            day = self.settings.today() - timedelta(weeks=WEEKS_BETWEEN_VISITS)
+            household.process(household.add(recording("knee"), "audio/mpeg", day, "Rosa", visit="knee"))
+        household.helpers = self._helpers(household)
+        return household
+
+    def get_ready(self) -> None:
+        """Put the physio visit in Pinecone, so there's something to find when the doctor's arrives."""
+        if self.gateway.has("pinecone"):
+            household = self.welcome(Store(self.settings.home / "guest-house"))
+            PineconeMemory(self.gateway, "guests", household.store).remember(household.passages("knee"))
+
+    def _helpers(self, household: Household) -> Helpers:
+        """Real partners where they're connected. Guests never write to anyone's Box."""
+        gateway, store, covering = self.gateway, household.store, household.stand_ins
+        local = stand_ins(store)
+        covering |= {"Box"}
+
+        def either(partner: str, job: str, real: Callable, stand_in: Callable) -> Callable:
+            """Use the real partner. If it fails, or today's share is used up, the stand-in takes over."""
+
+            def call(*args, **kwargs):
+                self.used[self.settings.today(), job] += 1
+                if self.used[self.settings.today(), job] <= A_DAY[job]:
+                    try:
+                        return real(*args, **kwargs)
+                    except ConnectorError as error:
+                        log.warning("a stand-in is taking over: %s", error)
+                covering.add(partner)
+                return stand_in(*args, **kwargs)
+
+            return call
+
+        chosen = replace(local)
+        if gateway.has("deepgram"):
+            chosen.hear = either("Deepgram", "hear", lambda *a: deepgram.hear_question(gateway, *a), local.hear)
+            chosen.speak = either(
+                "Deepgram", "speak", lambda text: deepgram.speak(gateway, text, self.settings.voice), local.speak
+            )
+        if gateway.has("anthropic"):
+            claude = Scribe(gateway, self.settings.model)
+            chosen.scribe = SimpleNamespace(
+                **{
+                    job: either("Claude", job, getattr(claude, job), getattr(local.scribe, job))
+                    for job in ("notes", "mismatches", "ask")
+                }
+            )
+        else:
+            covering.add("Claude")
+        if gateway.has("deepgram") and gateway.has("anthropic"):
+            # Without Claude, the sample notes are quoted from the sample transcript, so keep the two together.
+            chosen.transcribe = either(
+                "Deepgram", "transcribe", lambda *a: deepgram.transcribe(gateway, *a), local.transcribe
+            )
+        else:
+            covering.add("Deepgram")
+        if gateway.has("pinecone"):
+            memory = PineconeMemory(gateway, "guests", store)
+            chosen.memory = SimpleNamespace(
+                remember=either("Pinecone", "remember", memory.remember, local.memory.remember),
+                search=memory.search,
+                forget=local.memory.forget,
+            )
+        else:
+            covering.add("Pinecone")
+        return chosen
 
 
 def stand_ins(store: Store) -> Helpers:

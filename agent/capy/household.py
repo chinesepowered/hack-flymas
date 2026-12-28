@@ -26,7 +26,7 @@ log = logging.getLogger("capy")
 
 PASSAGE_WORDS = 60
 NOT_YET = {
-    "comparing": "Capy hasn't been able to compare this with your other visits yet.",
+    "comparing": "Capy couldn't finish comparing this with your other visits. It will try again in the morning.",
     "filing": "This visit isn't in your Box folder yet.",
 }
 CANT_BACK_UP = (
@@ -72,6 +72,7 @@ class Helpers:
 class Household:
     def __init__(self, store: Store, settings: Settings, helpers: Helpers):
         self.store, self.settings, self.helpers = store, settings, helpers
+        self.stand_ins: set[str] = set()  # partners a stand-in is covering for. Only ever used for guests.
 
     # ---- Visits ----
 
@@ -108,7 +109,7 @@ class Household:
             self._keep(record, utterances, draft)
         except (Trouble, ConnectorError) as error:
             log.warning("visit %s is stuck: %s", visit, error)
-            message = str(error) if isinstance(error, Trouble) else f"Capy got stuck ({error})."
+            message = str(error) if isinstance(error, Trouble) else error.plain
             self.store.run("UPDATE visits SET step = 'stuck', problem = ? WHERE id = ?", message, visit)
             return
         self.finish(visit)
@@ -141,6 +142,7 @@ class Household:
             "set_aside": [{"title": note["title"], "why": note["set_aside"]} for note in notes if note["set_aside"]],
             "mixed": [m for m in self.mixed() if visit in (m["newer"]["visit"], m["earlier"]["visit"])],
             "transcript": lines,
+            "stand_ins": sorted(self.stand_ins),
         }
 
     def visit_row(self, visit: str) -> dict:
@@ -447,8 +449,16 @@ class Household:
 
     def _compare(self, visit: str) -> None:
         """Remember this visit, then look for advice from other clinicians that doesn't fit with it."""
-        new = self.passages(visit)
-        self.helpers.memory.remember(new)
+        new, trouble = self.passages(visit), None
+        try:
+            self.helpers.memory.remember(new)
+        except ConnectorError as error:
+            trouble = error  # compare with what's on the Sprite now, and come back to this
+        self._look_for_clashes(visit, new)
+        if trouble:
+            raise trouble
+
+    def _look_for_clashes(self, visit: str, new: list[Passage]) -> None:
         others = self._ready(but=visit)
         advice = self.store.rows(
             "SELECT title, medicine FROM notes WHERE visit = ? AND kind IN ('do', 'avoid') AND set_aside IS NULL",

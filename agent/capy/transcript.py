@@ -17,6 +17,10 @@ NUMBER_WORDS = {
     )
 } | {"thirty": "30", "forty": "40", "fifty": "50", "sixty": "60", "ninety": "90", "hundred": "100"}
 
+UNITS = {"mg": "milligrams", "mcg": "micrograms", "ml": "milliliters"} | {
+    f"{unit}": f"{unit}s" for unit in ("milligram", "microgram", "milliliter")
+}
+
 SHORTEST_QUOTE = 3  # words. "Okay" is in every recording and proves nothing.
 
 
@@ -50,16 +54,21 @@ def tokens(text: str) -> list[str]:
     return re.findall(r"\d+(?:\.\d+)?|[^\W\d_]+(?:'[^\W\d_]+)?", text)
 
 
+def spoken(text: str) -> list[str]:
+    """Tokens in one spelling, because "ten milligrams" can be written down as "10 mg"."""
+    return [(NUMBER_WORDS | UNITS).get(token, token) for token in tokens(text)]
+
+
 def locate(quote: str, utterances: list[Utterance]) -> Span | None:
     """Find the quote word for word, said by one person. None means nobody said it."""
-    wanted = tokens(quote)
+    wanted = spoken(quote)
     if len(wanted) < SHORTEST_QUOTE:
         return None
     heard = [
         (token, utterance.speaker, word)
         for utterance in utterances
         for word in utterance.words
-        for token in tokens(word.text)
+        for token in spoken(word.text)
     ]
     for i in range(len(heard) - len(wanted) + 1):
         window = heard[i : i + len(wanted)]

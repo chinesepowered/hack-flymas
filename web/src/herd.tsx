@@ -65,7 +65,7 @@ export function HerdPage({ me }: { me: SignedIn }) {
                 ))}
               </ul>
               {herd.partners.some((partner) => partner.state === "stand-in") && (
-                <p className="quiet">A stand-in replays sample results, because no connector is set up on this copy.</p>
+                <p className="quiet">Stand-ins replay sample results. Guests never sign in or touch a real Box.</p>
               )}
             </section>
           </div>

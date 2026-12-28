@@ -30,6 +30,17 @@ def test_will_not_accept_words_that_were_not_said(quote):
     assert locate(quote, PRESSURE) is None
 
 
+@pytest.mark.parametrize(
+    "quote", ["start lisinopril, ten milligrams", "start lisinopril 10 mg once a day", "a blood test in 2 weeks"]
+)
+def test_the_same_words_spelled_another_way_still_count(quote):
+    assert locate(quote, PRESSURE)
+
+
+def test_different_units_are_never_the_same():
+    assert locate("start lisinopril 10 mcg once a day", PRESSURE) is None
+
+
 def test_spacing_and_punctuation_do_not_matter():
     said = "Take 10mg, twice a day \u2014 that's 1,000 a week."
     words = tuple(Word(w, i, i + 1) for i, w in enumerate(said.split()))

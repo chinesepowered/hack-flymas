@@ -85,7 +85,9 @@ def set_up(capy: Capy) -> int:
 
 def check(capy: Capy) -> int:
     for name in CONNECTORS:
-        print(f"{name:10} {STATES[capy.gateway.state[name]]}{' (needed)' if name in NEEDED else ''}")
+        print(
+            f"{name:10} {STATES[capy.gateway.state[name]]}{' (needed)' if name in NEEDED and not capy.settings.guest else ''}"
+        )
     if capy.settings.guest:
         return 0
     if not (capy.settings.workos_client_id and capy.settings.workos_org_id):

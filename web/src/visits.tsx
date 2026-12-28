@@ -67,14 +67,14 @@ export function VisitPage({ id, me }: { id: string; me: SignedIn }) {
 
   if (error) return <main className="page"><p className="trouble">{error}</p></main>;
   if (!visit || watched === null) return <main className="page" />;
-  if (!watched && visit.step !== "stuck") return <Working step={visit.step} me={me} onDone={() => (justAdded.delete(id), setWatched(true))} />;
+  if (!watched && visit.step !== "stuck") return <Working visit={visit} onDone={() => (justAdded.delete(id), setWatched(true))} />;
   return visit.step === "stuck" ? <Stuck visit={visit} me={me} onRetry={load} /> : <Notes visit={visit} me={me} />;
 }
 
 /** Visits added in this tab, so their first view shows Capy at work. */
 export const justAdded = new Set<string>();
 
-function Working({ step, me, onDone }: { step: Step; me: SignedIn; onDone: () => void }) {
+function Working({ visit: { step, stand_ins }, onDone }: { visit: Visit; onDone: () => void }) {
   const [shown, setShown] = useState(0);
   const reached = step === "ready" ? STEPS.length : STEPS.findIndex((s) => s.step === step);
   useEffect(() => {
@@ -97,13 +97,15 @@ function Working({ step, me, onDone }: { step: Step; me: SignedIn; onDone: () =>
         ))}
       </ol>
       <p className="quiet">
-        {me.stand_ins
-          ? "Sample visit. No connectors are set up on this copy, so stand-ins are playing the partners."
+        {stand_ins.length > 0
+          ? `Sample visit. ${stand_ins.length > 1 ? "Stand-ins are" : "A stand-in is"} playing ${list(stand_ins)}.`
           : "You can close this. Capy will keep going."}
       </p>
     </main>
   );
 }
+
+const list = (names: string[]) => names.join(", ").replace(/, ([^,]+)$/, " and $1");
 
 function Stuck({ visit, me, onRetry }: { visit: Visit; me: SignedIn; onRetry: () => void }) {
   return (
@@ -219,7 +221,7 @@ function Notes({ visit, me }: { visit: Visit; me: SignedIn }) {
           </a>
         ) : (
           <p>
-            {me.guest ? "With Box connected, this visit would be filed as " : "Take a copy: "}
+            {me.guest ? "In your own copy, Capy files these in your Box: " : "Take a copy: "}
             <a href={`/api/visits/${visit.id}/notes.md`} target="_blank">notes</a>,{" "}
             <a href={`/api/visits/${visit.id}/transcript.txt`} target="_blank">transcript</a> and{" "}
             <a href={recordingOf(visit.id)} target="_blank">recording</a>.

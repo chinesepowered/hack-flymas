@@ -42,6 +42,7 @@ export type Visit = VisitCard & {
   set_aside: { title: string; why: string }[];
   mixed: Mixed[];
   transcript: Line[];
+  stand_ins: string[];
 };
 export type Me =
   | { signed_in: false; guest: false; why: string }
@@ -54,7 +55,6 @@ export type Me =
       hour: number;
       hears: boolean;
       waiting: boolean;
-      stand_ins: boolean;
     };
 export type SignedIn = Extract<Me, { signed_in: true }>;
 export type Reply = { answer: string; quotes: Said[]; heard: boolean; did: { action: string }[] };

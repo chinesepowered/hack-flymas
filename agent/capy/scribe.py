@@ -177,9 +177,7 @@ class _readable_errors:
 
     def __exit__(self, kind, error, trace) -> None:
         if isinstance(error, anthropic.APIStatusError):
-            raise ConnectorError(
-                "anthropic", f"{error.status_code} {error.message[:200]}", error.status_code
-            ) from error
+            raise ConnectorError("anthropic", error.message[:200], error.status_code) from error
         if isinstance(error, anthropic.APIConnectionError):
             raise ConnectorError("anthropic", "couldn't be reached") from error
         if isinstance(error, ValidationError):

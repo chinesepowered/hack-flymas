@@ -1,6 +1,5 @@
 """Rosa's story, start to finish, with nothing connected."""
 
-import dataclasses
 from datetime import timedelta
 
 import pytest
@@ -107,8 +106,7 @@ def test_guests_cannot_leave_a_real_recording(visitor):
 @pytest.fixture
 def household(tmp_path):
     settings = Settings(tmp_path, True, "", "UTC", "http://127.0.0.1:9", "", "", "", "", tmp_path)
-    home = guest.move_in(Store(tmp_path / "rosa"), settings, Gateway(settings.gateway))
-    return home
+    return guest.GuestHouse(settings, Gateway(settings.gateway)).welcome(Store(tmp_path / "rosa"))
 
 
 def draft_with(household, **changes):
@@ -174,6 +172,5 @@ def test_forgetting_a_visit_leaves_nothing_behind(household):
 def test_an_interrupted_visit_is_picked_up_again(household):
     household.add(guest.recording("pressure"), "audio/mpeg", household.settings.today(), "Rosa", "pressure")
     household.store.run("UPDATE visits SET step = 'writing' WHERE id = 'pressure'")
-    again = dataclasses.replace(household.settings)
-    guest.move_in(Store(household.store.folder), again, Gateway(again.gateway)).catch_up()
+    guest.GuestHouse(household.settings, Gateway("")).welcome(Store(household.store.folder)).catch_up()
     assert household.visit("pressure")["step"] == "ready"
