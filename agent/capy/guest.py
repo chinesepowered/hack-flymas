@@ -1,9 +1,12 @@
 """Rosa's household: a made-up patient, so anyone can try Capy without signing in or sharing anything.
 
-Rosa and her clinicians are fictional and their voices are synthetic. If connectors are connected, guests
-use the real partners. If not, or if one of them fails, the stand-ins below replay what those services
+Rosa and her clinicians are fictional and their voices are synthetic. If they're connected, guests use the
+real Deepgram and Pinecone. If not, or if one of them fails, the stand-ins below replay what those services
 would return for the two sample recordings, and the page says which partners they're covering for. The
 checking, matching, lists and playback are the real code either way.
+
+The language model is always a stand-in here. This page is open to anyone, and the model is the one
+partner that costs money every time.
 """
 
 from __future__ import annotations
@@ -22,10 +25,10 @@ from .gateway import ConnectorError, Gateway
 from .helpers import LocalMemory, NoCabinet, PineconeMemory, stems
 from .household import Helpers, Household
 from .pinecone import Passage
-from .scribe import Answer, Mismatch, Note, Quote, Scribe, VisitNotes
+from .scribe import Answer, Mismatch, Note, Quote, VisitNotes
 from .settings import Settings
 from .store import Store
-from .transcript import Utterance, Word
+from .transcript import Utterance, Word, locate
 from .workos import Person
 
 log = logging.getLogger("capy")
@@ -92,8 +95,12 @@ def heard(name: str) -> list[Utterance]:
     ]
 
 
-# How often all guests together may use the real partners in a day, so a busy demo can't run up a bill.
-A_DAY = {"transcribe": 40, "notes": 40, "mismatches": 40, "remember": 200, "ask": 100, "speak": 40, "hear": 40}
+def rehearsed(audio: bytes) -> list[Utterance]:
+    return heard("pressure" if audio == recording("pressure") else "knee")
+
+
+# How often all guests together may use the real partners in a day, so a busy demo can't use up the free credit.
+A_DAY = {"transcribe": 40, "remember": 200, "speak": 40, "hear": 40}
 
 
 class GuestHouse:
@@ -120,10 +127,10 @@ class GuestHouse:
             PineconeMemory(self.gateway, "guests", household.store).remember(household.passages("knee"))
 
     def _helpers(self, household: Household) -> Helpers:
-        """Real partners where they're connected. Guests never write to anyone's Box."""
+        """Real partners where they're connected. Guests never write to anyone's Box or run a paid model."""
         gateway, store, covering = self.gateway, household.store, household.stand_ins
         local = stand_ins(store)
-        covering |= {"Box"}
+        covering |= {"Box", "OpenRouter"}
 
         def either(partner: str, job: str, real: Callable, stand_in: Callable) -> Callable:
             """Use the real partner. If it fails, or today's share is used up, the stand-in takes over."""
@@ -142,24 +149,10 @@ class GuestHouse:
 
         chosen = replace(local)
         if gateway.has("deepgram"):
+            chosen.transcribe = either("Deepgram", "transcribe", self._transcribe, local.transcribe)
             chosen.hear = either("Deepgram", "hear", lambda *a: deepgram.hear_question(gateway, *a), local.hear)
             chosen.speak = either(
                 "Deepgram", "speak", lambda text: deepgram.speak(gateway, text, self.settings.voice), local.speak
-            )
-        if gateway.has("anthropic"):
-            claude = Scribe(gateway, self.settings.model)
-            chosen.scribe = SimpleNamespace(
-                **{
-                    job: either("Claude", job, getattr(claude, job), getattr(local.scribe, job))
-                    for job in ("notes", "mismatches", "ask")
-                }
-            )
-        else:
-            covering.add("Claude")
-        if gateway.has("deepgram") and gateway.has("anthropic"):
-            # Without Claude, the sample notes are quoted from the sample transcript, so keep the two together.
-            chosen.transcribe = either(
-                "Deepgram", "transcribe", lambda *a: deepgram.transcribe(gateway, *a), local.transcribe
             )
         else:
             covering.add("Deepgram")
@@ -174,10 +167,19 @@ class GuestHouse:
             covering.add("Pinecone")
         return chosen
 
+    def _transcribe(self, audio: bytes, kind: str, medicines: list[str]) -> list[Utterance]:
+        """Really transcribed. The sample notes quote Rosa's recordings, so the same person has to say the same words."""
+        said, expected = deepgram.transcribe(self.gateway, audio, kind, medicines), rehearsed(audio)
+        for sample in StandInScribe().notes(expected, self.settings.today()).notes:
+            was, now = locate(sample.quote, expected), locate(sample.quote, said)
+            if was and (now is None or now.speaker != was.speaker):
+                raise ConnectorError("deepgram", f"heard this differently from the sample notes: {sample.quote!r}")
+        return said
+
 
 def stand_ins(store: Store) -> Helpers:
     return Helpers(
-        transcribe=lambda audio, kind, medicines: heard("pressure" if audio == recording("pressure") else "knee"),
+        transcribe=lambda audio, kind, medicines: rehearsed(audio),
         hear=lambda audio, kind: "",
         speak=lambda text: None,  # the page falls back to your browser's own voice
         scribe=StandInScribe(),

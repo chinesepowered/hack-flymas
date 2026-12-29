@@ -14,7 +14,7 @@ from .box import Box
 from .gateway import CONNECTORS, ConnectorError
 from .settings import Settings
 
-NEEDED = ("deepgram", "anthropic", "workos")
+NEEDED = ("deepgram", "openrouter", "workos")
 STATES = {
     "connected": "ready",
     "restricted": "set up, but this Sprite isn't on its access list",

@@ -4,7 +4,6 @@ version = "0.1.0"
 description = "A calm capybara that comes to your doctor's appointments and remembers what was said."
 requires-python = ">=3.12"
 dependencies = [
-    "anthropic>=2.25.0",
     "fastapi>=0.168.5",
     "httpx>=0.29.0",
     "itsdangerous>=2.2.0",

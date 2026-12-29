@@ -47,9 +47,9 @@ A note that fails is set aside, with the reason. Clash warnings get the same tre
 | **Box** | Filing cabinet | Keeps each visit in a folder you own, and collects recordings from your phone | [`box.py`](agent/capy/box.py) |
 | **WorkOS** | Front door | Signs people in, decides who's in the herd, and logs every look | [`workos.py`](agent/capy/workos.py) |
 
-Capy reaches the other four only through Fly.io's Sprites connectors. The notes and answers are written by Claude, through the Anthropic connector.
+Capy reaches the other four only through Fly.io's Sprites connectors. The notes and answers are written by Qwen 4 Max, through the OpenRouter connector.
 
-![How it fits together. You and your herd, and an 8 AM alarm, reach one Fly.io Sprite. It listens, writes, checks, compares and files each visit, and answers questions. It reaches Deepgram, Claude, Pinecone, Box and WorkOS only through Sprites connectors, where Fly.io holds the keys.](docs/architecture.webp)
+![How it fits together. You and your herd, and an 8 AM alarm, reach one Fly.io Sprite. It listens, writes, checks, compares and files each visit, and answers questions. It reaches Deepgram, OpenRouter, Pinecone, Box and WorkOS only through Sprites connectors, where Fly.io holds the keys.](docs/architecture.webp)
 
 ## Fly.io Sprites: home
 
@@ -120,7 +120,7 @@ You need [uv](https://docs.astral.sh/uv/) and [pnpm](https://pnpm.io).
 
 Open http://localhost:8080 and press **Let Capy listen**. You'll be visiting Rosa, who sees a physio and a doctor. Rosa and her clinicians are made up, and their voices are synthetic. One note in her visit is wrong on purpose, so you can watch the check catch it.
 
-With no connectors attached, stand-ins replay what each partner would return for Rosa's two recordings, and the app says which ones. The checking, matching, lists and playback are the real code either way.
+With no connectors attached, stand-ins replay what each partner would return for Rosa's two recordings, and the app says which ones. Attach Deepgram and Pinecone, and guests use the real ones. The language model is always a stand-in for guests, because the page is open to anyone and the model costs money every time. The checking, matching, lists and playback are the real code either way.
 
 To put Capy on your own Sprite, with your own visits, follow [the deploy guide](deploy/README.md). It's one script.
 
@@ -130,13 +130,13 @@ To put Capy on your own Sprite, with your own visits, follow [the deploy guide](
 cd agent && uv run pytest -n 4
 ```
 
-There are 80 tests and they take about fifteen seconds. They cover the whole live path, from signing in to the morning job, against a fake gateway that copies the documented behavior of all five services, including what happens when each one goes down. We also checked the requests Capy sends to Pinecone, Deepgram and Box against the API definitions those companies publish.
+There are 85 tests and they take about fifteen seconds. They cover the whole live path, from signing in to the morning job, against a fake gateway that copies the documented behavior of all five services, including what happens when each one goes down. We also checked the requests Capy sends to Pinecone, Deepgram, Box and OpenRouter against the API definitions those companies publish.
 
 ## Please be careful with it
 
 - Capy repeats what your clinician said. It isn't a clinician, and it will tell you to call one.
 - Ask before you record. Some places require everyone's consent, and Capy won't take a visit until you confirm you have it.
-- Recordings go to Deepgram, transcripts to Claude and Pinecone, and a copy of everything to your own Box. The Claude model Capy uses requires 30-day data retention.
+- Recordings go to Deepgram, transcripts to Pinecone and OpenRouter, and a copy of everything to your own Box. Capy tells OpenRouter to use only companies that don't train on what they're sent. The one that runs Qwen 4 Max may keep it for up to 30 days.
 - This was built for a hackathon and hasn't had a HIPAA review.
 
 ## Why a capybara?

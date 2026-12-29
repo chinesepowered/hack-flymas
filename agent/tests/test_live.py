@@ -42,7 +42,7 @@ def test_no_request_ever_carries_a_key(rosa, gateway):
     add_visit(rosa, "knee")
     rosa.post("/api/ask", json={"text": "Is Advil OK?"})
     rosa.post("/api/brief")
-    assert {r["service"] for r in gateway.requests} == {"deepgram", "pinecone", "box", "anthropic", "workos"}
+    assert {r["service"] for r in gateway.requests} == {"deepgram", "pinecone", "box", "openrouter", "workos"}
     for request in gateway.requests:
         assert not {"authorization", "x-api-key", "api-key"} & request["headers"].keys()
 
@@ -78,6 +78,38 @@ def test_a_partner_being_down_does_not_lose_the_notes(rosa, gateway):
     gateway.down = set()
     rosa.app.state.capy.home.catch_up()
     assert rosa.get(f"/api/visits/{visit['id']}").json()["problem"] is None
+
+
+@pytest.mark.parametrize("start", ["/v1", "/api/v1", ""])
+def test_openrouter_is_found_wherever_the_gateway_puts_it(rosa, gateway, start):
+    gateway.openrouter_starts_at = start
+    assert add_visit(rosa, "pressure")["step"] == "ready"
+    before = len(gateway.sent("openrouter"))
+    rosa.post("/api/ask", json={"text": "What about dizziness?"})
+    assert {r["path"] for r in gateway.sent("openrouter")[before:]} == {f"{start}/chat/completions"}, "and remembered"
+
+
+def test_the_model_can_fumble_a_tool_and_try_again(rosa, gateway):
+    visit = add_visit(rosa, "pressure")["id"]
+    search, answer = {"name": "search_visits", "arguments": {"query": "dizzy"}}, gateway.answer(visit)
+    gateway.turns = [
+        [{"name": "look_it_up", "arguments": {}}],  # no such tool
+        [{"name": "search_visits", "arguments": {"words": "dizzy"}}],  # wrong details
+        [search, {"name": "answer", "arguments": {"answer": "A guess", "quotes": [], "heard": True}}],  # too soon
+        [],  # just talks
+        [{"name": "answer", "arguments": answer}],
+    ]
+    reply = rosa.post("/api/ask", json={"text": "What if I feel dizzy?"}).json()
+    assert reply["answer"] == "Call the office." and reply["quotes"]
+    assert gateway.turns == []
+
+
+def test_a_model_that_never_answers_is_stopped(rosa, gateway):
+    add_visit(rosa, "pressure")
+    gateway.turns = [[{"name": "todays_list", "arguments": {}}] for _ in range(20)]
+    reply = rosa.post("/api/ask", json={"text": "What now?"})
+    assert reply.status_code == 502 and "OpenRouter" in reply.json()["detail"]
+    assert len(gateway.turns) == 12, "eight tries is plenty"
 
 
 def test_two_visits_added_back_to_back_are_still_compared(rosa, gateway):

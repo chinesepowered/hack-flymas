@@ -18,7 +18,7 @@ class Settings:
     gateway: str
     workos_client_id: str
     workos_org_id: str
-    model: str  # empty means "the newest Claude Opus this connector can see"
+    model: str  # any OpenRouter model that takes tools and a JSON schema
     voice: str
     web: Path
 
@@ -35,7 +35,7 @@ class Settings:
             gateway=env("CAPY_GATEWAY", "http://sprite.internal/v1/gateway").rstrip("/"),
             workos_client_id=env("WORKOS_CLIENT_ID", ""),
             workos_org_id=env("WORKOS_ORG_ID", ""),
-            model=env("CAPY_MODEL", ""),
+            model=env("CAPY_MODEL", "qwen/qwen4-max"),
             voice=env("CAPY_VOICE", "flux-sienna-en"),
             web=Path(env("CAPY_WEB", str(Path(__file__).resolve().parents[2] / "web" / "dist"))),
         )

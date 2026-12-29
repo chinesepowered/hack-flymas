@@ -1,5 +1,7 @@
 """The public demo with real connectors attached, and what happens when they let it down."""
 
+from dataclasses import replace
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -8,7 +10,7 @@ from capy.app import create_app
 
 from .conftest import settings, wait_for
 
-EVERYONE = {"deepgram", "pinecone", "box", "anthropic", "custom_api"}
+EVERYONE = {"deepgram", "pinecone", "box", "openrouter", "custom_api"}
 
 
 def visit_rosa(tmp_path, gateway, connected=EVERYONE):
@@ -29,19 +31,47 @@ def assert_the_whole_story_works(client, visit):
     assert reply.status_code == 200 and reply.json()["quotes"]
 
 
-def test_with_everything_connected_guests_use_the_real_partners(tmp_path, gateway):
+def test_guests_use_the_real_deepgram_and_pinecone(tmp_path, gateway):
     client, visit = visit_rosa(tmp_path, gateway)
     assert_the_whole_story_works(client, visit)
-    assert {"deepgram", "pinecone", "anthropic"} <= {r["service"] for r in gateway.requests}
-    assert visit["stand_ins"] == ["Box"]
+    client.post("/api/brief")
+    assert gateway.sent("deepgram", "/v1/listen") and gateway.sent("deepgram", "/v2/speak")
+    assert gateway.sent("pinecone", "/upsert") and gateway.sent("pinecone", "/search")
+    assert visit["stand_ins"] == ["Box", "OpenRouter"]
     client.__exit__()
 
 
-def test_guests_never_touch_the_owners_box_or_workos(tmp_path, gateway):
-    client, _ = visit_rosa(tmp_path, gateway)
-    assert gateway.sent("box") == [] and gateway.sent("workos") == []
+def test_guests_never_run_a_paid_model_or_touch_the_owners_box_or_workos(tmp_path, gateway):
+    client, visit = visit_rosa(tmp_path, gateway)
+    assert_the_whole_story_works(client, visit)
+    client.post("/api/brief")
+    for off_limits in ("openrouter", "box", "workos"):
+        assert gateway.sent(off_limits) == [], f"{off_limits} is connected here, and guests still can't use it"
     states = {partner["name"]: partner["state"] for partner in client.get("/api/herd").json()["partners"]}
-    assert (states["Deepgram"], states["Box"], states["WorkOS"]) == ("connected", "stand-in", "stand-in")
+    assert states == {
+        "Deepgram": "connected", "Pinecone": "connected",
+        "OpenRouter": "stand-in", "Box": "stand-in", "WorkOS": "stand-in",
+    }  # fmt: skip
+    client.__exit__()
+
+
+@pytest.mark.parametrize("change", ["other words", "other speaker"])
+def test_if_deepgram_hears_it_differently_the_sample_transcript_steps_in(tmp_path, gateway, monkeypatch, change):
+    def misheard(*_):
+        swap = {"dizzy": "busy"} if change == "other words" else {}
+        return [
+            replace(
+                u,
+                speaker=u.speaker if swap else 1 - u.speaker,
+                words=tuple(replace(w, text=swap.get(w.text, w.text)) for w in u.words),
+            )
+            for u in guest.heard("pressure")
+        ]
+
+    monkeypatch.setattr("capy.deepgram.transcribe", misheard)
+    client, visit = visit_rosa(tmp_path, gateway)
+    assert_the_whole_story_works(client, visit)
+    assert "Deepgram" in visit["stand_ins"]
     client.__exit__()
 
 
@@ -52,28 +82,19 @@ def test_the_clash_is_found_even_while_pinecone_is_still_indexing(tmp_path, gate
     client.__exit__()
 
 
-def test_the_free_setup_without_claude(tmp_path, gateway):
-    client, visit = visit_rosa(tmp_path, gateway, {"deepgram", "pinecone"})
-    assert_the_whole_story_works(client, visit)
-    assert visit["stand_ins"] == ["Box", "Claude", "Deepgram"], "sample notes only fit the sample transcript"
-    client.post("/api/brief")
-    assert gateway.sent("deepgram", "/v2/speak") and gateway.sent("pinecone", "/search")
-    client.__exit__()
-
-
-@pytest.mark.parametrize("down", [{"anthropic"}, {"pinecone"}, {"deepgram"}, {"anthropic", "pinecone", "deepgram"}])
+@pytest.mark.parametrize("down", [{"pinecone"}, {"deepgram"}, {"pinecone", "deepgram"}])
 def test_a_partner_failing_never_stops_a_guest(tmp_path, gateway, down):
     gateway.down = down
     client, visit = visit_rosa(tmp_path, gateway)
     assert_the_whole_story_works(client, visit)
-    names = {"anthropic": "Claude", "pinecone": "Pinecone", "deepgram": "Deepgram"}
+    names = {"pinecone": "Pinecone", "deepgram": "Deepgram"}
     assert {names[name] for name in down} <= set(visit["stand_ins"]), "and the page says who was covered for"
     client.__exit__()
 
 
-def test_a_busy_day_switches_to_stand_ins_instead_of_running_up_a_bill(tmp_path, gateway, monkeypatch):
+def test_a_busy_day_switches_to_stand_ins_instead_of_using_up_the_credit(tmp_path, gateway, monkeypatch):
     monkeypatch.setattr(guest, "A_DAY", dict.fromkeys(guest.A_DAY, 0))
     client, visit = visit_rosa(tmp_path, gateway)
     assert_the_whole_story_works(client, visit)
-    assert gateway.sent("anthropic") == [] and gateway.sent("deepgram") == []
+    assert gateway.sent("deepgram") == []
     client.__exit__()

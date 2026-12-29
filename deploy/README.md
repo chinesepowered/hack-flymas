@@ -13,7 +13,7 @@ There are two ways to run Capy, and you can run both.
 
 ## What it costs
 
-Everything except Claude has a free tier that's big enough for this.
+The public demo costs nothing beyond the Sprite itself. Everything except the language model has a free tier that's big enough for this, and the demo never uses the language model.
 
 | | Free tier | Worth knowing |
 |---|---|---|
@@ -22,20 +22,20 @@ Everything except Claude has a free tier that's big enough for this.
 | **Pinecone** | Starter plan | |
 | **WorkOS** | Sign-in for a million people, and everything in the Staging environment | Use Staging. In Production, keeping audit logs is a paid feature |
 | **Box** | 10 GB on the Individual plan | |
-| **Claude** | None. Pay as you go | Roughly 5 to 10 cents a visit and 2 to 4 cents a question, by our estimate |
+| **OpenRouter** (`mine` only) | None for Qwen 4 Max. Pay as you go | Roughly 2 to 4 cents a visit and 1 to 2 cents a question, by our estimate |
 
-To spend nothing at all, deploy `guest` without the Anthropic connector. Deepgram still speaks and Pinecone still remembers, which is enough for the one-connector rule, and a stand-in replays Rosa's notes. `mine` needs Claude.
-
-The public demo is open to anyone, so it only uses Claude for 40 visits and 100 questions a day, shared by all guests. After that, or if a partner can't be reached or runs out of credit, stand-ins take over and the page says so. To cap it for certain, buy a small amount of Claude credit and leave auto-reload off.
+The public demo is open to anyone, so it never runs the language model, even when OpenRouter is connected. A stand-in replays Rosa's notes instead. Deepgram and Pinecone are real there once they're connected, up to a daily limit shared by all guests. After that, or if one of them can't be reached, stand-ins take over and the page says so.
 
 ## 1. Add the connectors
+
+If your organization has used Sprites before, first open its **Settings** page and click **Turn on Sprites 2**. Capy's alarm and closed network need it.
 
 In the [Fly.io dashboard](https://fly.io/dashboard), open your organization, then **Sprites → Connectors → Add connector**. The keys stay there. They never go on the Sprite, in this repository or in a settings file.
 
 | Connector | What to give it | Without it |
 |---|---|---|
 | **Deepgram** | A project key from [console.deepgram.com](https://console.deepgram.com) | Capy can't hear (needed for `mine`) |
-| **Anthropic** | An API key from the [Claude Console](https://platform.claude.com) | Capy can't write notes (needed for `mine`) |
+| **OpenRouter** | An API key from [openrouter.ai](https://openrouter.ai/settings/keys) with a few dollars of credit, or Fly.io's managed connection | Capy can't write notes (needed for `mine`, never used by `guest`) |
 | **Custom API**, named `workos` | Base URL `https://api.workos.com`, your WorkOS API key as the token, sent as `Authorization: Bearer`. For the test URL, use `https://api.workos.com/user_management/users?limit=1` | Nobody can sign in (needed for `mine`) |
 | **Pinecone** | An API key. The free Starter plan is enough | Capy falls back to keyword search on the Sprite, so it won't know Advil is ibuprofen |
 | **Box** | Sign in and approve | Visits stay on the Sprite only |
@@ -43,6 +43,8 @@ In the [Fly.io dashboard](https://fly.io/dashboard), open your organization, the
 Fly.io is still rolling some of these out. If Deepgram isn't in your list yet, add it as a **Custom API** named `deepgram`, with the base URL `https://api.deepgram.com` and the header `Authorization: Token <your key>`. Capy will find it.
 
 For each one, open its access settings, turn off **Allow all sprites** and add the label `capy`. The deploy script puts that label on the Sprites it makes.
+
+`guest` only needs Deepgram and Pinecone.
 
 ## 2. Set up the front door (`mine` only)
 

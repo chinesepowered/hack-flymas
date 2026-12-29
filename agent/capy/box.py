@@ -10,17 +10,15 @@ import json
 
 import httpx
 
-from .gateway import ConnectorError, Gateway
+from .gateway import ConnectorError, Gateway, first_that_works
 
 HOME, INBOX = "Checkup Capy", "Inbox"
 UPLOAD_LIMIT = 49 * 1024 * 1024  # the gateway takes 50 MiB including form overhead
 AUDIO = (".mp3", ".m4a", ".wav", ".ogg", ".webm", ".aac", ".flac", ".mp4")
 
-# Fly.io's docs don't spell out how gateway paths map to Box's two hosts, so try each layout once and
-# keep the one that answers.
+# Box has two hosts, one of them just for uploads.
 API_ROOTS = ("2.0", "")
 UPLOAD_PATHS = ("upload/files/content", "2.0/files/content", "api/2.0/files/content", "files/content")
-WRONG_PATH = (403, 404, 405)
 
 
 class Box:
@@ -66,10 +64,10 @@ class Box:
 
     def _api(self, method: str, path: str, **kwargs) -> httpx.Response:
         if self.root is None:
-            self.root = self._first_that_works(
+            self.root, _ = first_that_works(
                 API_ROOTS,
                 lambda root: self.gateway.call("box", "GET", f"{root}/folders/0", params={"fields": "id"}),
-            )[0]
+            )
         return self.gateway.call("box", method, f"{self.root}/{path}", **kwargs)
 
     def _upload(self, folder: str, name: str, content: bytes) -> None:
@@ -78,19 +76,9 @@ class Box:
         form = [("attributes", (None, attributes)), ("file", (name, content))]
         paths = (self.upload_path,) if self.upload_path else UPLOAD_PATHS
         try:
-            self.upload_path = self._first_that_works(paths, lambda p: self.gateway.call("box", "POST", p, files=form))[
-                0
-            ]
+            self.upload_path, _ = first_that_works(
+                paths, lambda path: self.gateway.call("box", "POST", path, files=form)
+            )
         except ConnectorError as error:
             if error.status != 409:  # already filed by an earlier attempt
                 raise
-
-    @staticmethod
-    def _first_that_works(options, attempt) -> tuple[str, httpx.Response]:
-        for option in options:
-            try:
-                return option, attempt(option)
-            except ConnectorError as error:
-                if error.status not in WRONG_PATH or option == options[-1]:
-                    raise
-        raise AssertionError("options is never empty")

@@ -35,7 +35,7 @@ GUESTS_KEPT = 200
 
 PARTNERS = {
     "deepgram": "Listens, and reads your day aloud",
-    "anthropic": "Writes the notes and answers questions",
+    "openrouter": "Runs the model that writes the notes and answers questions",
     "pinecone": "Remembers every visit",
     "box": "Files each visit in your own folder",
     "workos": "Signs people in and keeps the log",
@@ -377,9 +377,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/herd")
     def herd(home: Home):
         def state(key: str) -> str:
-            # Guests never sign in or write to anyone's Box, even when those are connected.
+            # Guests never sign in, write to anyone's Box or run a paid model, even when those are connected.
             real = capy.gateway.state[key]
-            return "stand-in" if settings.guest and (real != "connected" or key in ("box", "workos")) else real
+            return (
+                "stand-in"
+                if settings.guest and (real != "connected" or key in ("box", "workos", "openrouter"))
+                else real
+            )
 
         partners = [{"name": NAMES[key], "job": job, "state": state(key)} for key, job in PARTNERS.items()]
         if settings.guest:

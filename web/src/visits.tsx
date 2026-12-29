@@ -43,7 +43,7 @@ export function VisitsPage({ me }: { me: SignedIn }) {
 
 const STEPS: { step: Step; says: string; art: string; by: string }[] = [
   { step: "listening", says: "Listening to every word", art: "ears", by: "Deepgram" },
-  { step: "writing", says: "Writing it down in plain words", art: "writing", by: "Claude" },
+  { step: "writing", says: "Writing it down in plain words", art: "writing", by: "OpenRouter" },
   { step: "checking", says: "Checking each note against the recording", art: "checking", by: "Capy" },
   { step: "comparing", says: "Comparing it with your other visits", art: "memory", by: "Pinecone" },
   { step: "filing", says: "Filing it away for you", art: "binder", by: "Box" },

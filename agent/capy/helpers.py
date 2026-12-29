@@ -1,6 +1,6 @@
 """Who does each job: the partner if its connector is connected, a plain local version if it isn't.
 
-Listening and writing have no local version, so without Deepgram and Claude a visit stops with a clear
+Listening and writing have no local version, so without Deepgram and OpenRouter a visit stops with a clear
 message. Everything else keeps working in a simpler way, and the Herd page says which is which.
 """
 

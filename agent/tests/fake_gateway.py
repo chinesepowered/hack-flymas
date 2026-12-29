@@ -16,7 +16,7 @@ CONNECTIONS = [
     {"provider": "deepgram", "id": "conn_dg"},
     {"provider": "pinecone", "id": "conn_pc"},
     {"provider": "box", "id": "conn_box"},
-    {"provider": "anthropic", "id": "conn_ai"},
+    {"provider": "openrouter", "id": "conn_or"},
     {"provider": "custom_api", "id": "conn_wos", "provider_account_name": "workos"},
 ]
 
@@ -35,6 +35,8 @@ class FakeGateway:
         self.members = {"user_rosa": "admin", "user_mina": "member"}
         self.signing_in = "user_rosa"
         self.down: set[str] = set()
+        self.openrouter_starts_at = "/v1"  # Fly.io doesn't document which part of the path the gateway fills in
+        self.turns: list[list[dict]] = []  # what the model does next, if a test wants something unusual
         self.still_indexing = False  # Pinecone takes up to a minute before new documents can be found
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.root = f"http://127.0.0.1:{self.server.server_port}/v1/gateway"
@@ -164,35 +166,41 @@ class FakeGateway:
         if path.startswith("/audit_logs/actions/"):
             return 201, {"object": "audit_log_schema"}
 
-    def anthropic(self, r):
-        if r["path"] == "/v1/models":
-            models = ["claude-haiku-9", "claude-opus-9", "claude-opus-8"]
-            return 200, {"data": [{"type": "model", "id": m, "display_name": m, "created_at": "2026-01-01T00:00:00Z"} for m in models],
-                         "has_more": False, "first_id": None, "last_id": None}  # fmt: skip
+    def openrouter(self, r):
+        if r["path"] != f"{self.openrouter_starts_at}/chat/completions":
+            return 404, b"<!DOCTYPE html><title>Not Found</title>", "text/html"
         body = r["json"]
-        assert body["model"] == "claude-opus-9", "should pick the newest Opus"
-        assert "thread" not in body, "health questions shouldn't be stored between turns"
-        prompt, system = json.dumps(body["messages"]), body["system"]
+        assert body["model"] == "qwen/qwen4-max"
+        assert body["stream"], "a silent request gets dropped after 120 seconds"
+        assert body["provider"] == {"data_collection": "deny", "require_parameters": True}, "health data"
+        assert not (body.get("tools") and body.get("response_format")), "not every provider takes both at once"
+        prompt, system = json.dumps(body["messages"][1:]), body["messages"][0]["content"]
         if body.get("tools"):
-            return 200, self._agent_turn(body)
+            for tool in body["tools"]:
+                assert tool["type"] == "function" and tool["function"]["description"]
+                _assert_strict(tool["function"]["parameters"])
+            return 200, _streamed(tool_calls=self._next_calls(body["messages"])), "text/event-stream"
+        wanted = body["response_format"]["json_schema"]
+        assert wanted["strict"] is True
+        _assert_strict(wanted["schema"])
         if "write down" in system:
-            reply = guest.PRESSURE if "lisinopril" in prompt else guest.KNEE
+            reply = (guest.PRESSURE if "lisinopril" in prompt else guest.KNEE).model_dump(mode="json")
         else:
             earlier = re.search(r"\[visit (\w+),[^\]]*\][^\[]*Advil", prompt)
             pair = guest.ADVIL.model_copy(update={"earlier_visit": earlier.group(1)}) if earlier else None
             reply = {"mismatches": [pair.model_dump()] if pair and "ibuprofen" in prompt else []}
-        text = reply if isinstance(reply, dict) else reply.model_dump(mode="json")
-        return 200, _stream(json.dumps(text)), "text/event-stream"
+        return 200, _streamed(json.dumps(reply)), "text/event-stream"
 
-    def _agent_turn(self, body):
-        """Searches once, then answers with whatever self.answer says."""
-        last = body["messages"][-1]["content"]
-        if isinstance(last, list) and last[0].get("type") == "tool_result":
-            visit = re.search(r"\[visit (\w+),[^\[]*dizzy", json.dumps(last))
-            answer = json.dumps(self.answer(visit.group(1) if visit else ""))
-            return _message([{"type": "text", "text": answer}], "end_turn")
-        search = {"type": "tool_use", "id": "tool_1", "name": "search_visits", "input": {"query": "dizzy"}}
-        return _message([search], "tool_use")
+    def _next_calls(self, messages: list[dict]) -> list[dict]:
+        """Searches once, then answers with whatever self.answer says, unless a test has written its own turns."""
+        asked = {c["id"] for m in messages for c in m.get("tool_calls", [])}
+        assert asked == {m["tool_call_id"] for m in messages if m["role"] == "tool"}, "every call needs its result"
+        if self.turns:
+            return self.turns.pop(0)
+        if messages[-1]["role"] != "tool":
+            return [{"name": "search_visits", "arguments": {"query": "dizzy"}}]
+        visit = re.search(r"\[visit (\w+),[^\[]*dizzy", messages[-1]["content"])
+        return [{"name": "answer", "arguments": self.answer(visit.group(1) if visit else "")}]
 
     @staticmethod
     def answer(visit: str) -> dict:
@@ -254,23 +262,33 @@ class FakeGateway:
         return Handler
 
 
-def _message(content, stop):
-    usage = {"input_tokens": 1, "output_tokens": 1}
-    return {"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-9", "content": content,
-            "stop_reason": stop, "stop_sequence": None, "usage": usage}  # fmt: skip
+def _assert_strict(schema: dict) -> None:
+    """Strict mode wants every object closed and every field required."""
+    for part in (schema, *schema.get("$defs", {}).values()):
+        assert part["additionalProperties"] is False, part
+        assert set(part.get("required", [])) == set(part["properties"]), part
 
 
-def _stream(text: str) -> bytes:
+def _streamed(text: str = "", tool_calls: list[dict] | None = None) -> bytes:
+    """Server-sent events the way OpenRouter sends them: keep-alive comments, small pieces, then the usage."""
+    pieces = [{"content": text[i : i + 40]} for i in range(0, len(text), 40)]
+    for n, call in enumerate(tool_calls or []):
+        details = json.dumps(call["arguments"])
+        start = {
+            "index": n,
+            "id": f"call_{id(call)}_{n}",
+            "type": "function",
+            "function": {"name": call["name"], "arguments": ""},
+        }
+        pieces.append({"content": None, "tool_calls": [start]})
+        pieces += [
+            {"tool_calls": [{"index": n, "function": {"arguments": details[i : i + 9]}}]}
+            for i in range(0, len(details), 9)
+        ]
     events = [
-        {"type": "message_start", "message": _message([], None)},
-        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
-        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
-        {"type": "content_block_stop", "index": 0},
-        {
-            "type": "message_delta",
-            "delta": {"stop_reason": "end_turn", "stop_sequence": None},
-            "usage": {"output_tokens": 1},
-        },
-        {"type": "message_stop"},
+        {"choices": [{"index": 0, "delta": {"role": "assistant"} | piece, "finish_reason": None}]} for piece in pieces
     ]
-    return b"".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events)
+    events.append({"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if tool_calls else "stop"}]})
+    events.append({"choices": [], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "cost": 0.01}})
+    lines = [": OPENROUTER PROCESSING", *(f"data: {json.dumps(event)}" for event in events), "data: [DONE]"]
+    return "".join(f"{line}\n\n" for line in lines).encode()

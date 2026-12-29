@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Callable, Iterator, Sequence
 
 import httpx
 
-CONNECTORS = ("deepgram", "pinecone", "box", "workos", "anthropic")
-NAMES = {"deepgram": "Deepgram", "pinecone": "Pinecone", "box": "Box", "workos": "WorkOS", "anthropic": "Claude"}
+CONNECTORS = ("deepgram", "pinecone", "box", "workos", "openrouter")
+NAMES = {"deepgram": "Deepgram", "pinecone": "Pinecone", "box": "Box", "workos": "WorkOS", "openrouter": "OpenRouter"}
+WRONG_PATH = (403, 404, 405)
 
 
 class ConnectorError(RuntimeError):
@@ -76,8 +78,38 @@ class Gateway:
         except httpx.HTTPError as error:
             raise ConnectorError(connector, f"couldn't be reached ({type(error).__name__})") from error
         if response.is_error:
-            raise ConnectorError(connector, f"{response.status_code} {_reason(response)}", response.status_code)
+            raise _refused(connector, response)
         return response
+
+    def stream(self, connector: str, path: str, **kwargs) -> Iterator[dict]:
+        """POST, and read the events as they arrive. The gateway drops a request that stays silent for 120 seconds."""
+        url = f"{self.base(connector)}/{path.lstrip('/')}"
+        try:
+            with self.client.stream("POST", url, **kwargs) as response:
+                if response.is_error:
+                    response.read()
+                    raise _refused(connector, response)
+                for line in response.iter_lines():
+                    if line.startswith("data:") and (event := line.removeprefix("data:").strip()) != "[DONE]":
+                        yield json.loads(event)
+        except (httpx.HTTPError, ValueError) as error:
+            raise ConnectorError(connector, f"the reply broke off ({type(error).__name__})") from error
+
+
+def first_that_works[Option, Result](
+    options: Sequence[Option], attempt: Callable[[Option], Result]
+) -> tuple[Option, Result]:
+    """Fly.io's docs don't say how gateway paths map to every service. Try each layout, likeliest first, and keep the
+    one that answers. If none do, the likeliest one's reason is the one worth reading."""
+    refusals = []
+    for option in options:
+        try:
+            return option, attempt(option)
+        except ConnectorError as error:
+            if error.status not in WRONG_PATH:
+                raise
+            refusals.append(error)
+    raise refusals[0]
 
 
 def _pick(name: str, connections: list[dict]) -> dict | None:
@@ -89,6 +121,10 @@ def _pick(name: str, connections: list[dict]) -> dict | None:
         if custom and name in json.dumps(connection).lower():
             return connection
     return None
+
+
+def _refused(connector: str, response: httpx.Response) -> ConnectorError:
+    return ConnectorError(connector, f"{response.status_code} {_reason(response)}", response.status_code)
 
 
 def _reason(response: httpx.Response) -> str:
