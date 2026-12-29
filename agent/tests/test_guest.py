@@ -174,3 +174,9 @@ def test_an_interrupted_visit_is_picked_up_again(household):
     household.store.run("UPDATE visits SET step = 'writing' WHERE id = 'pressure'")
     guest.GuestHouse(household.settings, Gateway("")).welcome(Store(household.store.folder)).catch_up()
     assert household.visit("pressure")["step"] == "ready"
+
+
+@pytest.mark.parametrize("who", ["Dr. Okafor", "doctor Okafor", "the doctor"])
+def test_a_spoken_question_works_like_a_typed_one(rosa, who):
+    reply = rosa.post("/api/ask", json={"text": f"What did {who} say about dizziness?"}).json()
+    assert (reply["answer"], reply["heard"]) == ("Here's what was said.", True)

@@ -161,7 +161,7 @@ await until(clock);
 await click(page.getByText("Let Capy listen"));
 const working = now();
 await rest(1190, 560);
-clock = working + 0.5;
+clock = working + 1.1; // so the words land on the steps they describe
 await say("work");
 await until(working + 7.7);
 await page.waitForSelector(".visit-head", { timeout: 60000 }); // a real transcription takes longer than the sample

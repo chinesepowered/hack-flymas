@@ -120,7 +120,7 @@ The quickest way is [the live demo](https://checkup-capy-guest-bnrvl.sprites.app
 
 Open http://localhost:8080. Either way, press **Let Capy listen**. You'll be visiting Rosa, who sees a physio and a doctor. Rosa and her clinicians are made up, and their voices are synthetic. One note in her visit is wrong on purpose, so you can watch the check catch it.
 
-With no connectors attached, stand-ins replay what each partner would return for Rosa's two recordings, and the app says which ones. Attach Deepgram and Pinecone, and guests use the real ones. The language model is always a stand-in for guests, because the page is open to anyone and the model costs money every time. The checking, matching, lists and playback are the real code either way.
+The live demo uses the real Deepgram and Pinecone. On your own computer, with no connectors attached, stand-ins replay what they would return for Rosa's two recordings, and the app says which ones. Box and the language model are always stand-ins for guests: the page is open to anyone, so it shouldn't write to a real Box account or run up a model bill. The checking, matching, lists and playback are the real code either way.
 
 To put Capy on your own Sprite, with your own visits, follow [the deploy guide](deploy/README.md). It's one script.
 
@@ -130,7 +130,7 @@ To put Capy on your own Sprite, with your own visits, follow [the deploy guide](
 cd agent && uv run pytest -n 4
 ```
 
-There are 86 tests and they take about fifteen seconds. They cover the whole live path, from signing in to the morning job, against a fake gateway that copies the documented behavior of all five services, including what happens when each one goes down. We also checked the requests Capy sends to Pinecone, Deepgram, Box and OpenRouter against the API definitions those companies publish.
+There are 89 tests and they take about fifteen seconds. They cover the whole live path, from signing in to the morning job, against a fake gateway that copies the documented behavior of all five services, including what happens when each one goes down. We also checked the requests Capy sends to Pinecone, Deepgram, Box and OpenRouter against the API definitions those companies publish.
 
 ## Please be careful with it
 

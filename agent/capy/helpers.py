@@ -110,4 +110,5 @@ class NoCabinet:
 
 def stems(text: str) -> set[str]:
     """Rough word roots, so 'dizziness' finds 'dizzy'."""
-    return {word if len(word) < 5 or word.isdigit() else word[:4] for word in tokens(text) if word not in COMMON}
+    words = ("dr" if word == "doctor" else word for word in tokens(text) if word not in COMMON)
+    return {word if len(word) < 5 or word.isdigit() else word[:4] for word in words}

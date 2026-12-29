@@ -76,10 +76,16 @@ export const justAdded = new Set<string>();
 
 function Working({ visit: { step, stand_ins }, onDone }: { visit: Visit; onDone: () => void }) {
   const [shown, setShown] = useState(0);
+  const since = useRef(performance.now());
   const reached = step === "ready" ? STEPS.length : STEPS.findIndex((s) => s.step === step);
   useEffect(() => {
     if (shown >= reached) return;
-    const timer = setTimeout(() => (shown + 1 >= STEPS.length ? onDone() : setShown(shown + 1)), SHOW_EACH_STEP_FOR);
+    const left = since.current + SHOW_EACH_STEP_FOR - performance.now(); // a slow step has been up long enough already
+    const timer = setTimeout(() => {
+      since.current = performance.now();
+      if (shown + 1 >= STEPS.length) onDone();
+      else setShown(shown + 1);
+    }, Math.max(0, left));
     return () => clearTimeout(timer);
   }, [shown, reached, onDone]);
   return (
