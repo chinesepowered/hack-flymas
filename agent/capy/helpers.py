@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from collections import Counter
 
 from . import deepgram, pinecone
@@ -21,6 +22,8 @@ from .store import Store
 from .transcript import tokens
 
 log = logging.getLogger("capy")
+
+LEAVE_IT_ALONE_FOR = 60  # seconds, after Pinecone fails twice in a row
 
 COMMON = set(
     "a about after all am an and any anything are as at be been but by can could did do does for from get had has have how "
@@ -50,20 +53,25 @@ class PineconeMemory:
     def __init__(self, gateway: Gateway, household: str, store: Store):
         self.gateway, self.household, self.ready = gateway, household, False
         self.nearby = LocalMemory(store)
+        self.failed_at = -math.inf
 
     def remember(self, passages: list[Passage]) -> None:
         self.nearby.remember(passages)
+        self.failed_at = time.monotonic()  # until it works
         if not self.ready:
             pinecone.set_up(self.gateway)
             self.ready = True
         pinecone.remember(self.gateway, self.household, passages)
+        self.failed_at = -math.inf
 
     def search(self, query: str, visits: list[str], limit: int = 6) -> list[Passage]:
-        try:
-            found = pinecone.search(self.gateway, self.household, query, visits, limit)
-        except ConnectorError as error:
-            log.warning("searching the Sprite's own copy: %s", error)
-            found = []
+        found = []
+        if time.monotonic() - self.failed_at > LEAVE_IT_ALONE_FOR:
+            try:
+                found = pinecone.search(self.gateway, self.household, query, visits, limit)
+            except ConnectorError as error:
+                log.warning("searching the Sprite's own copy: %s", error)
+                self.failed_at = time.monotonic()
         already = {(passage.visit, passage.n) for passage in found}
         return found + [p for p in self.nearby.search(query, visits, limit) if (p.visit, p.n) not in already]
 

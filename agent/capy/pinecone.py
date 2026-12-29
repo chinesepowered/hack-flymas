@@ -25,6 +25,7 @@ SCHEMA = {
 }
 WAIT = 1.0  # seconds between looks at an index that is still being created
 EMBED_BATCH = 96  # most documents one embedding request accepts
+PATIENCE = (3, 15)  # seconds. It usually takes a tenth of one, but now and then a request hangs, so ask again.
 
 
 @dataclass(frozen=True)
@@ -96,10 +97,21 @@ def forget(gateway: Gateway, household: str, visit: str) -> None:
 
 
 def _describe(gateway: Gateway) -> dict:
-    return gateway.call("pinecone", "GET", f"indexes/{INDEX}", headers=VERSION).json()
+    return _ask_twice(gateway, "GET", f"indexes/{INDEX}")
 
 
 def _documents(gateway: Gateway, household: str, action: str, body: dict) -> dict:
-    path = f"indexes/{INDEX}/namespaces/{household}/documents/{action}"
-    response = gateway.call("pinecone", "POST", path, json=body, headers=VERSION)
-    return response.json() if response.content else {}
+    return _ask_twice(gateway, "POST", f"indexes/{INDEX}/namespaces/{household}/documents/{action}", json=body)
+
+
+def _ask_twice(gateway: Gateway, method: str, path: str, **kwargs) -> dict:
+    """Only for requests that are safe to repeat: saving, finding or deleting the same thing again changes nothing."""
+    for patience in PATIENCE:
+        try:
+            response = gateway.call("pinecone", method, path, headers=VERSION, timeout=patience, **kwargs)
+            return response.json() if response.content else {}
+        except ConnectorError as error:
+            refused = error.status is not None and error.status < 500
+            if refused or patience == PATIENCE[-1]:
+                raise
+    raise AssertionError("PATIENCE is never empty")

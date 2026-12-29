@@ -82,6 +82,23 @@ def test_the_clash_is_found_even_while_pinecone_is_still_indexing(tmp_path, gate
     client.__exit__()
 
 
+def test_one_hiccup_from_the_gateway_goes_unnoticed(tmp_path, gateway):
+    gateway.hiccups = ["pinecone"]
+    client, visit = visit_rosa(tmp_path, gateway)
+    assert_the_whole_story_works(client, visit)
+    assert visit["stand_ins"] == ["Box", "OpenRouter"], "Pinecone answered the second time"
+    client.__exit__()
+
+
+def test_when_pinecone_is_down_nobody_waits_for_it_again_and_again(tmp_path, gateway):
+    gateway.down = {"pinecone"}
+    client, visit = visit_rosa(tmp_path, gateway)
+    assert_the_whole_story_works(client, visit)
+    assert "Pinecone" in visit["stand_ins"]
+    assert len(gateway.sent("pinecone")) <= 4, "two tries at startup, two for the visit, none for each search"
+    client.__exit__()
+
+
 @pytest.mark.parametrize("down", [{"pinecone"}, {"deepgram"}, {"pinecone", "deepgram"}])
 def test_a_partner_failing_never_stops_a_guest(tmp_path, gateway, down):
     gateway.down = down

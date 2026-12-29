@@ -37,6 +37,7 @@ class FakeGateway:
         self.down: set[str] = set()
         self.openrouter_starts_at = "/v1"  # Fly.io doesn't document which part of the path the gateway fills in
         self.turns: list[list[dict]] = []  # what the model does next, if a test wants something unusual
+        self.hiccups: list[str] = []  # services whose next request goes wrong, once
         self.still_indexing = False  # Pinecone takes up to a minute before new documents can be found
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.root = f"http://127.0.0.1:{self.server.server_port}/v1/gateway"
@@ -237,6 +238,9 @@ class FakeGateway:
                     "type": kind, "body": body, "json": json.loads(body) if "json" in kind and body else None,
                 }  # fmt: skip
                 outer.requests.append(request)
+                if service in outer.hiccups:
+                    outer.hiccups.remove(service)
+                    return self.reply(502, {"error": "could not resolve the upstream target"})
                 if service in outer.down:
                     return self.reply(503, {"message": "the service is having a nap"})
                 if {"authorization", "x-api-key", "api-key"} & headers.keys():
