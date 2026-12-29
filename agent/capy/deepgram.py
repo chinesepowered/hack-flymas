@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 from .gateway import Gateway
 from .transcript import Utterance, Word
 
-SPEECH_LIMIT = 2000  # characters per Flux TTS request
+A_BREATH = 110  # characters to read out per request. Deepgram takes up to 2,000.
+READERS = 6
+SENTENCE_END = re.compile(r"(?<=[.!?])(?<!\bDr\.)(?<!\bMr\.)(?<!\bMs\.)(?<!\bMrs\.)\s+")
 
 
 def transcribe(gateway: Gateway, audio: bytes, content_type: str, medicines: list[str]) -> list[Utterance]:
@@ -45,18 +48,24 @@ def hear_question(gateway: Gateway, audio: bytes, content_type: str) -> str:
 
 
 def speak(gateway: Gateway, text: str, voice: str) -> bytes:
-    """Read something aloud as MP3, turned one step towards the calm end. Capybaras don't rush."""
+    """Read something aloud as MP3, turned one step towards the calm end. Capybaras don't rush.
+
+    The voice takes nearly as long to make as it does to hear, so a few sentences are read side by side.
+    """
     params = {"model": voice, "expressivity": "-1", "mip_opt_out": "true"}
-    return b"".join(
-        gateway.call("deepgram", "POST", "v2/speak", params=params, json={"text": part}).content
-        for part in _split(text)
-    )
+
+    def read(part: str) -> bytes:
+        return gateway.call("deepgram", "POST", "v2/speak", params=params, json={"text": part}).content
+
+    with ThreadPoolExecutor(READERS) as readers:
+        return b"".join(readers.map(read, _breaths(text)))
 
 
-def _split(text: str) -> list[str]:
+def _breaths(text: str) -> list[str]:
+    """Whole sentences, a few at a time."""
     parts = [""]
-    for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
-        if len(parts[-1]) + len(sentence) + 1 > SPEECH_LIMIT:
+    for sentence in SENTENCE_END.split(text.strip()):
+        if parts[-1] and len(parts[-1]) + len(sentence) >= A_BREATH:
             parts.append("")
         parts[-1] = f"{parts[-1]} {sentence}".strip()
-    return [part[:SPEECH_LIMIT] for part in parts if part]
+    return [part for part in parts if part]

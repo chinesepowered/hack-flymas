@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
-from capy import cli, guest
+from capy import cli, deepgram, guest
 from capy.app import Capy, create_app
 
 from .conftest import add_visit, settings, sign_in
@@ -102,6 +102,17 @@ def test_the_model_can_fumble_a_tool_and_try_again(rosa, gateway):
     reply = rosa.post("/api/ask", json={"text": "What if I feel dizzy?"}).json()
     assert reply["answer"] == "Call the office." and reply["quotes"]
     assert gateway.turns == []
+
+
+def test_the_brief_is_read_a_few_sentences_at_a_time_in_order(rosa, gateway):
+    add_visit(rosa, "knee", weeks_ago=4)
+    add_visit(rosa, "pressure")
+    brief = rosa.post("/api/brief").json()
+    read = [r["json"]["text"] for r in gateway.sent("deepgram", "/v2/speak")]
+    assert len(read) > 3 and all(len(part) <= deepgram.A_BREATH + 60 for part in read)
+    assert deepgram._breaths(brief["text"]) == sorted(read, key=brief["text"].index)
+    assert " ".join(deepgram._breaths(brief["text"])) == brief["text"], "nothing lost, nothing out of order"
+    assert not any(part.endswith("Dr.") for part in read), "a name shouldn't be cut in half"
 
 
 def test_a_model_that_never_answers_is_stopped(rosa, gateway):
@@ -239,7 +250,8 @@ def test_the_morning_job_picks_up_box_recordings_and_reads_the_day(tmp_path, gat
     assert capy.home.brief()["audio"]
     speech = gateway.sent("deepgram", "/v2/speak")[-1]
     assert speech["query"]["expressivity"] == ["-1"]
-    assert speech["json"]["text"].startswith("Good morning")
+    read = [r["json"]["text"] for r in gateway.sent("deepgram", "/v2/speak")]
+    assert any(part.startswith("Good morning") for part in read) and any("Take it slow" in part for part in read)
     cli.morning(capy)
     assert len(capy.home.visits()) == 1, "the same recording shouldn't be picked up twice"
 

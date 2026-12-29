@@ -157,16 +157,18 @@ function greeting({ hour, name, for: whose }: SignedIn): string {
 
 function HearTheDay({ today, onWritten }: { today: Today; onWritten: () => void }) {
   const on = usePlaying() === "brief";
+  const [making, setMaking] = useState(false);
   async function press() {
-    const brief = today.brief ?? (await api<NonNullable<Today["brief"]>>("POST", "/brief"));
+    setMaking(!today.brief);
+    const brief = today.brief ?? (await api<NonNullable<Today["brief"]>>("POST", "/brief").finally(() => setMaking(false)));
     if (!today.brief) onWritten();
     if (brief.audio) await toggle("brief", "/api/brief/audio");
     else readAloud("brief", brief.text);
   }
   return (
-    <button type="button" className="button light" onClick={press}>
+    <button type="button" className="button light" onClick={press} disabled={making}>
       <Icon name={on ? "stop" : "play"} />
-      {on ? "Stop" : "Hear your day"}
+      {making ? "Warming up" : on ? "Stop" : "Hear your day"}
     </button>
   );
 }

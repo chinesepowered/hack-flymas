@@ -130,7 +130,7 @@ To put Capy on your own Sprite, with your own visits, follow [the deploy guide](
 cd agent && uv run pytest -n 4
 ```
 
-There are 85 tests and they take about fifteen seconds. They cover the whole live path, from signing in to the morning job, against a fake gateway that copies the documented behavior of all five services, including what happens when each one goes down. We also checked the requests Capy sends to Pinecone, Deepgram, Box and OpenRouter against the API definitions those companies publish.
+There are 86 tests and they take about fifteen seconds. They cover the whole live path, from signing in to the morning job, against a fake gateway that copies the documented behavior of all five services, including what happens when each one goes down. We also checked the requests Capy sends to Pinecone, Deepgram, Box and OpenRouter against the API definitions those companies publish.
 
 ## Please be careful with it
 
