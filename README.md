@@ -6,7 +6,7 @@ Checkup Capy is a personal agent, in the shape of a very calm capybara, that com
 
 [![Watch the two-minute demo](docs/poster.webp)](video/checkup-capy.mp4)
 
-**[Watch the two-minute demo](video/checkup-capy.mp4)** or [try it yourself](#try-it) with one command and no accounts.
+**[Try it live](https://checkup-capy-guest-bnrvl.sprites.app)**, running on a Fly.io Sprite with no sign-in, or **[watch the two-minute demo](video/checkup-capy.mp4)**.
 
 ## The problem
 
@@ -112,13 +112,13 @@ WorkOS doesn't have its own Sprites connector yet, so its API key sits in a Cust
 
 ## Try it
 
-You need [uv](https://docs.astral.sh/uv/) and [pnpm](https://pnpm.io).
+The quickest way is [the live demo](https://checkup-capy-guest-bnrvl.sprites.app). To run Capy on your own computer, you need [uv](https://docs.astral.sh/uv/) and [pnpm](https://pnpm.io).
 
 ```bash
 (cd web && pnpm install && pnpm build) && cd agent && CAPY_GUEST=1 uv run capy serve
 ```
 
-Open http://localhost:8080 and press **Let Capy listen**. You'll be visiting Rosa, who sees a physio and a doctor. Rosa and her clinicians are made up, and their voices are synthetic. One note in her visit is wrong on purpose, so you can watch the check catch it.
+Open http://localhost:8080. Either way, press **Let Capy listen**. You'll be visiting Rosa, who sees a physio and a doctor. Rosa and her clinicians are made up, and their voices are synthetic. One note in her visit is wrong on purpose, so you can watch the check catch it.
 
 With no connectors attached, stand-ins replay what each partner would return for Rosa's two recordings, and the app says which ones. Attach Deepgram and Pinecone, and guests use the real ones. The language model is always a stand-in for guests, because the page is open to anyone and the model costs money every time. The checking, matching, lists and playback are the real code either way.
 
